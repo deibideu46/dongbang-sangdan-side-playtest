@@ -5,7 +5,8 @@
 (function () {
   const DS = (window.DS = window.DS || {});
 
-  DS.VERSION = 3;
+  DS.VERSION = 3; // 저장 형식 버전(구세이브 호환 유지)
+  DS.GAME_VERSION = '5'; // 게임 빌드 표기
   DS.SAVE = {
     auto: 'dongbang_sangdan_v3_auto',
     manual: 'dongbang_sangdan_v3_manual',
@@ -147,43 +148,44 @@
     graceEnd: 0.18     // 구간 도착 직전 면제(초)
   };
 
-  /* ---------------- 도시별 시세 배율 ---------------- */
+  /* ---------------- 도시별 시세 배율 (v5 흑자 개편) ----------------
+     r(n,g) = 매도가(도시 n, 물품 g) ÷ 주산지 매입가(원산지, g)  [mk.m = 1 기준]
+       · 주산지에서 되팔기            r = 0.94  → -6% (소폭 손해)
+       · 같은 나라 다른 도시에 팔기    r = 1.244 ~ 1.376 → +24% ~ +38% (+시세 변동 ±2%에도 +19% ~ +43%)
+       · 다른 나라 도시에 팔기         r = 1.72 ~ 2.13   → +72% ~ +113% (+시세 변동 포함 +65% ~ +122%)
+     매입가는 주산지에서만 싸고(기본가의 60%), 다른 도시에서는 '가장 비싸게 팔리는 도시의 매도가 × 1.035'
+     (수입 상회 소매가)로 사들인다 → 비주산지 재판매는 어디서 팔아도 -3% 이하(어뷰징 방지).
+     시세 변동(mk.m)은 0.98~1.02 범위로만 완만하게 움직이며 거래로 인해 흔들리지 않는다. */
   function hashStr(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
-  DS.MUL = {};
-  for (const n of DS.NODES) {
-    DS.MUL[n.id] = {};
-    for (const g of DS.GOODS) {
-      let m;
-      if (g.region === n.region) {
-        m = g.origin === n.id ? 0.66 : 0.78 + ((hashStr(n.id + g.id) % 9) - 4) * 0.01;
-      } else {
+  DS.TRADE = {
+    spread: 0.94, originBuy: 0.60, nonOriginRetail: 1.035,
+    fluctMin: 0.98, fluctMax: 1.02,
+    domesticRange: [1.244, 1.376], crossRange: [1.72, 2.13]
+  };
+  DS.MUL = {}; DS.BUYF = {};
+  for (const n of DS.NODES) { DS.MUL[n.id] = {}; DS.BUYF[n.id] = {}; }
+  for (const g of DS.GOODS) {
+    const rel = {};
+    for (const n of DS.NODES) {
+      let r;
+      if (n.id === g.origin) r = 0.94;
+      else if (n.region === g.region) r = 1.31 + ((hashStr(n.id + g.id + 'd') % 7) - 3) * 0.022;
+      else {
         const pair = [g.region, n.region].sort().join('-');
-        const base = pair === 'china-joseon' ? 1.24 : pair === 'japan-joseon' ? 1.30 : 1.30;
-        m = base + ((hashStr(n.id + g.id) % 11) - 5) * 0.015;
+        const base = pair === 'china-joseon' ? 1.86 : pair === 'japan-joseon' ? 1.98 : 1.90;
+        r = base + ((hashStr(n.id + g.id + 'x') % 9) - 4) * 0.035;
       }
-      DS.MUL[n.id][g.id] = Math.round(m * 100) / 100;
+      rel[n.id] = r;
+    }
+    let maxSell = 0;
+    for (const n of DS.NODES) {
+      DS.MUL[n.id][g.id] = Math.round(rel[n.id] * DS.TRADE.originBuy / DS.TRADE.spread * 1000) / 1000;
+      maxSell = Math.max(maxSell, DS.MUL[n.id][g.id] * DS.TRADE.spread);
+    }
+    for (const n of DS.NODES) {
+      DS.BUYF[n.id][g.id] = n.id === g.origin ? DS.TRADE.originBuy : Math.round(maxSell * DS.TRADE.nonOriginRetail * 1000) / 1000;
     }
   }
-  const OV = {
-    hanyang: { ginseng: 0.84, hanji: 0.68, celadon: 0.92, grain: 0.72, herb: 0.86, silk: 0.72, silver: 1.44, lacquer: 1.32, sulfur: 1.30, hinoki: 1.26, steel: 1.38, brocade: 1.46, puer: 1.32, whiteware: 1.34, spice: 1.48, books: 1.38 },
-    jemulpo: { celadon: 0.66, grain: 0.76, silver: 1.32, brocade: 1.38, spice: 1.42, steel: 1.30, hinoki: 1.2, ginseng: 0.86, hanji: 0.72 },
-    pyongyang: { silk: 0.68, grain: 0.78, brocade: 1.36, books: 1.30, silver: 1.28, ginseng: 0.84, celadon: 0.82 },
-    uiju: { ginseng: 0.64, herb: 0.72, brocade: 1.08, puer: 1.12, books: 1.10, whiteware: 1.10, spice: 1.12, steel: 1.04, silver: 1.06, hanji: 0.74 },
-    busanpo: { grain: 0.72, celadon: 0.74, silver: 1.16, steel: 1.10, lacquer: 1.14, sulfur: 1.12, hinoki: 1.10, brocade: 1.28, spice: 1.32 },
-    jeju: { herb: 0.70, sulfur: 0.62, grain: 1.14, ginseng: 1.06, lacquer: 1.22, celadon: 1.12, silver: 1.16 },
-    tsushima: { ginseng: 1.22, hanji: 1.2, celadon: 1.26, silk: 1.22, silver: 0.94, sulfur: 0.84, steel: 0.9, hinoki: 0.86, brocade: 1.32, spice: 1.36, lacquer: 0.86, puer: 1.24 },
-    hakata: { silver: 0.78, lacquer: 0.64, sulfur: 0.7, hinoki: 0.68, steel: 0.72, ginseng: 1.32, hanji: 1.26, silk: 1.28, celadon: 1.22, brocade: 1.3, spice: 1.36, books: 1.28, puer: 1.18 },
-    nagasaki: { silver: 0.62, sulfur: 0.6, steel: 0.78, brocade: 1.24, spice: 1.26, books: 1.28, ginseng: 1.36, silk: 1.3, whiteware: 1.22, puer: 1.2 },
-    sakai: { steel: 0.66, lacquer: 0.74, silver: 0.8, hinoki: 0.74, ginseng: 1.42, hanji: 1.3, silk: 1.38, celadon: 1.34, brocade: 1.36, spice: 1.42, books: 1.3, puer: 1.28, whiteware: 1.3 },
-    edo: { hinoki: 0.66, steel: 0.72, lacquer: 0.72, silver: 0.96, ginseng: 1.46, silk: 1.42, hanji: 1.32, celadon: 1.3, brocade: 1.42, books: 1.34, spice: 1.46, puer: 1.3, whiteware: 1.32 },
-    dengzhou: { whiteware: 0.82, books: 0.82, brocade: 0.88, ginseng: 1.06, hanji: 1.1, silk: 1.08, silver: 1.14, steel: 1.1, lacquer: 1.12, puer: 0.9 },
-    suzhou: { brocade: 0.62, books: 0.64, whiteware: 0.82, spice: 0.85, puer: 0.86, silver: 1.2, steel: 1.16, lacquer: 1.18, hinoki: 1.14, ginseng: 1.24, silk: 1.14, celadon: 1.12 },
-    hangzhou: { puer: 0.58, spice: 0.78, brocade: 0.76, books: 0.74, whiteware: 0.84, silver: 1.18, ginseng: 1.26, silk: 1.16, steel: 1.12 },
-    ningbo: { whiteware: 0.68, puer: 0.78, brocade: 0.88, books: 0.84, silver: 1.14, steel: 1.14, ginseng: 1.24, sulfur: 1.15, lacquer: 1.12 },
-    quanzhou: { spice: 0.6, whiteware: 0.74, books: 0.84, puer: 0.78, brocade: 0.9, silver: 1.3, ginseng: 1.34, steel: 1.3, sulfur: 1.22, lacquer: 1.24 },
-    guangzhou: { spice: 0.62, brocade: 0.84, whiteware: 0.78, puer: 0.84, books: 0.86, silver: 1.36, ginseng: 1.4, steel: 1.34, sulfur: 1.26, lacquer: 1.26 }
-  };
-  for (const city in OV) for (const gid in OV[city]) DS.MUL[city][gid] = OV[city][gid];
 
   /* ---------------- 보스 17 ---------------- */
   DS.BOSS_LIST = [

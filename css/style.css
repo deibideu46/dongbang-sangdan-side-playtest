@@ -336,3 +336,58 @@ body.in-battle #topbar, body.in-battle #bottomNav { display: none; }
   .bt-title span { font-size: 10px; }
   .bt-ctrl button { min-height: 34px; padding: 3px 8px; font-size: 11px; }
 }
+
+/* ============================================================
+   v5 — 대형 필드맵 · 소지도 · 무역 흑자 배지
+   ============================================================ */
+#scr-field { flex-direction: column; }
+.field-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #16241d; }
+#fieldCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: pointer; }
+.field-top { position: absolute; left: 8px; top: 8px; right: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; z-index: 3; }
+.field-loc { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 99px; background: rgba(10,20,22,.82); border: 1px solid var(--line); font-size: 12px; color: var(--paper); backdrop-filter: blur(3px); pointer-events: auto; }
+.field-loc b { font-family: var(--serif); font-size: 15px; color: var(--gold); letter-spacing: 1px; }
+.field-sub { color: var(--muted); font-size: 10.5px; }
+.field-topbtns { display: flex; gap: 5px; flex-wrap: wrap; pointer-events: auto; }
+.fbtn { min-height: 36px; padding: 4px 11px; border-radius: 10px; border: 1px solid var(--line); background: rgba(14,28,30,.86); color: var(--paper); font-size: 12px; font-weight: 700; backdrop-filter: blur(3px); }
+.fbtn:active { background: rgba(232,188,99,.24); }
+.field-hint { position: absolute; left: 10px; bottom: 8px; z-index: 3; font-size: 10.5px; color: #e9ddc0; background: rgba(8,16,18,.6); padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line2); pointer-events: none; }
+.field-pad { position: absolute; left: 12px; bottom: 34px; z-index: 4; display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 44px); gap: 4px; opacity: .88; touch-action: none; }
+.field-pad button { border-radius: 10px; border: 1px solid var(--line); background: rgba(14,28,30,.82); color: var(--gold); font-size: 17px; font-weight: 700; min-height: 44px; }
+.field-pad button:active { background: rgba(232,188,99,.3); }
+.field-pad button[data-a="up"] { grid-column: 2; grid-row: 1; }
+.field-pad button[data-a="left"] { grid-column: 1; grid-row: 2; }
+.field-pad button[data-a="down"] { grid-column: 2; grid-row: 2; }
+.field-pad button[data-a="right"] { grid-column: 3; grid-row: 2; }
+#fieldDrawer { position: absolute; right: 0; top: 0; bottom: 0; width: min(430px, 44%); z-index: 8; display: flex; flex-direction: column;
+  background: linear-gradient(180deg, rgba(27,46,48,.97), rgba(18,34,36,.98)); border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(0,0,0,.5); }
+.fd-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line2); background: rgba(0,0,0,.22); }
+.fd-head b { font-family: var(--serif); font-size: 18px; color: var(--gold); letter-spacing: 1px; }
+.fd-tabs { flex: none; display: flex; gap: 5px; padding: 6px 10px 0; flex-wrap: wrap; }
+.fd-tabs:empty { display: none; }
+.fd-tabs button { min-height: 34px; padding: 4px 11px; border-radius: 9px; border: 1px solid var(--line2); background: rgba(255,255,255,.05); color: var(--paper2); font-size: 12px; font-weight: 600; }
+.fd-tabs button.on { background: rgba(232,188,99,.18); color: var(--gold); border-color: var(--line); }
+.fd-body { flex: 1; overflow-y: auto; padding: 8px 12px 16px; min-height: 0; }
+.fd-body::-webkit-scrollbar { width: 6px; } .fd-body::-webkit-scrollbar-thumb { background: rgba(232,188,99,.3); border-radius: 3px; }
+
+/* 무역 흑자 배지 */
+.mprofit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 11px; color: var(--paper2); background: rgba(92,174,144,.10); border: 1px dashed rgba(92,174,144,.42); border-radius: 8px; padding: 3px 8px; margin-top: 1px; }
+.mprofit b { color: #9ff0c8; }
+.mprofit.warn { background: rgba(200,88,67,.08); border-color: rgba(200,88,67,.35); color: #d8b8ac; }
+.mprofit .rate { font-weight: 700; color: #ffd166; }
+.mprofit .small { font-size: 10px; color: var(--muted); }
+.mhold { grid-column: 1 / -1; font-size: 10.5px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
+.mhold b.plus { color: #8ff0b6; } .mhold b.minus { color: #ff9582; }
+
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .field-top { right: 116px; }
+  .field-sub { display: none; }
+  .field-hint { display: none; }
+  .field-pad { bottom: 10px; grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 40px); opacity: .8; }
+  #fieldDrawer { left: 0; right: 0; top: auto; width: auto; height: 64%; border-left: none; border-top: 1px solid var(--gold2); border-radius: 16px 16px 0 0; }
+  .mrow .mprice { font-size: 11.5px; }
+  #bottomNav button { font-size: 11.5px; letter-spacing: 0; }
+}
+@media (max-width: 420px) {
+  .field-loc b { font-size: 14px; }
+  .fbtn { font-size: 11px; padding: 4px 8px; min-height: 34px; }
+}

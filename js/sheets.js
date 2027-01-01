@@ -198,7 +198,7 @@
       return '<div class="card small"><div class="row between"><span>효과음</span><button class="btn sm ' + (g.settings.sound ? 'jade' : 'alt') + '" data-act="toggle-sound">' + (g.settings.sound ? '켜짐' : '꺼짐') + '</button></div>' +
         '<div class="row between" style="margin-top:6px"><span>자동전투 기본값</span><button class="btn sm ' + (g.settings.autoBattle ? 'jade' : 'alt') + '" data-act="toggle-autobattle">' + (g.settings.autoBattle ? '자동 ON' : '수동 OFF') + '</button></div>' +
         '<div class="row between" style="margin-top:6px"><span>전투 배속 기본값</span><button class="btn sm alt" data-act="toggle-speed">' + g.settings.speed + '×</button></div></div>' +
-        '<div class="card small">동방상단 v' + DS.VERSION + ' · 오프라인 싱글플레이<br>거점 ' + DS.NODES.length + '곳 (조선·일본·중국) · 보스 ' + DS.BOSS_LIST.length + ' · 특산품 ' + DS.GOODS.length + '종 · 용병 ' + DS.MERC_CLASS_LIST.length + '계열 × 3단계</div>' +
+        '<div class="card small">동방상단 v' + DS.GAME_VERSION + ' · 오프라인 싱글플레이 (저장 형식 v' + DS.VERSION + ' 호환)<br>거점 ' + DS.NODES.length + '곳 (조선·일본·중국) · 보스 ' + DS.BOSS_LIST.length + ' · 특산품 ' + DS.GOODS.length + '종 · 용병 ' + DS.MERC_CLASS_LIST.length + '계열 × 3단계</div>' +
         '<div class="card small"><b class="goldtxt">플레이 기록</b><br>전투 승리 ' + g.stats.battlesWon + ' · 패배 ' + g.stats.battlesLost + ' · 보스 토벌 ' + Object.keys(g.bossClears).length + '곳<br>거래 ' + (g.stats.soldTotal + g.stats.boughtTotal) + '회 · 순이익 ' + DS.fmt(Math.round(g.trade.revenue - g.trade.cost)) + '전<br>이동 ' + g.stats.travelCount + '회 · 누적 ' + DS.fmt(g.stats.distance) + '리 · 고용 ' + g.stats.hired + ' · 전직 ' + g.stats.promotions + '</div>';
     }
     return '';
@@ -300,7 +300,7 @@
       const st = DS.newState({ name, gender: UI.create.gender, origin: UI.create.origin, heroClass: UI.create.heroClass, appearance: UI.create.appearance });
       st.hero.appearance = UI.create.appearance;
       UI.startGame(st);
-      return "상단 '" + name + "' 출발! 지도를 눌러 거점을 정하고 출발하세요.";
+      return "상단 '" + name + "' 출발! 넓은 필드를 걸어 다니며 시설을 이용하고, 세계지도로 다른 거점에 다녀오세요.";
     },
     'title-load': function (ds) {
       const st = DS.loadFromStorage(ds.a);
@@ -328,7 +328,7 @@
     DS.setSound(st.settings.sound !== false);
     DS.saveToStorage(st, 'auto');
     UI.lastAuto = Date.now();
-    DS.ui.showScreen('world');
+    DS.ui.showScreen('field');
     DS.ui.updateTopbar();
   };
 })();

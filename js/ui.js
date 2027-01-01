@@ -55,10 +55,12 @@
     document.querySelectorAll('#bottomNav button').forEach(b => b.classList.remove('on'));
     $('scr-title').classList.remove('active');
     if (name === 'title') { $('scr-title').classList.add('active'); renderTitle(); return; }
-    const el = { world: 'scr-world', village: 'scr-village', battle: 'scr-battle' }[name];
+    const el = { world: 'scr-world', village: 'scr-village', battle: 'scr-battle', field: 'scr-field' }[name];
     if (el) $(el).classList.add('active');
+    if (name !== 'field' && UI.fieldFac) closeFieldDrawer(true);
     if (name === 'world') { $('navWorld').classList.add('on'); DS.world.ensureView(); DS.world.resize(); renderWorldPanel(); }
-    else if (name === 'village') { $('navVillage').classList.add('on'); renderVillage(); }
+    else if (name === 'village') { renderVillage(); }
+    else if (name === 'field') { if ($('navField')) $('navField').classList.add('on'); if (DS.field && DS.field.enter) DS.field.enter(DS.g.node); renderFieldHud(); }
     else if (name === 'battle') { /* HUD는 battle.js */ }
     DS.ui.updateTopbar();
   };
@@ -67,6 +69,7 @@
     if (UI.sheet && UI.renderSheet) UI.renderSheet();
     if (DS.ui.screen === 'world') { renderWorldPanel(); }
     else if (DS.ui.screen === 'village') { renderVillage(); }
+    else if (DS.ui.screen === 'field') { renderFieldHud(); if (UI.fieldFac) renderFieldDrawer(); }
     else if (DS.ui.screen === 'battle') { DS.battle.updateHud && DS.battle.updateHud(); }
     else if (DS.ui.screen === 'title') { /* keep */ }
   };
@@ -149,7 +152,7 @@
     // 경로 정보 & 출발
     if (!g.travel) {
       if (selId === g.node) {
-        html += '<div class="row" style="margin-top:9px"><button class="btn wide jade" data-act="open-village">마을 입장 — ' + esc(sel.name) + '</button></div>';
+        html += '<div class="row" style="margin-top:9px"><button class="btn wide jade" data-act="open-village">마을 입장 (필드 탐험) — ' + esc(sel.name) + '</button></div>';
       } else {
         const plan = DS.world.travelPlan(selId);
         if (plan) {
@@ -239,14 +242,15 @@
   }
   UI.renderFacility = renderFacility;
 
-  /* ----- 시장 ----- */
+  /* ----- 시장 (v5: 흑자 배지 · 보유 짐 예상 순손익) ----- */
   function renderMarket(node) {
     const g = DS.g; const cap = DS.capacity(g), cw = DS.cargoWeight(g);
     const net = Math.round(g.trade.revenue - g.trade.cost);
     let html = '<div class="h3">' + esc(node.name) + ' 시장</div>';
-    html += '<div class="card" style="padding:7px 9px"><div class="row between small"><span>총매출 <b class="goldtxt">' + DS.fmt(g.trade.revenue) + '</b></span><span>총비용 <b>' + DS.fmt(g.trade.cost) + '</b></span><span>순이익 <b class="' + (net >= 0 ? 'jadetxt' : 'redtxt') + '">' + DS.fmt(net) + '</b></span></div>' +
+    html += '<div class="card" style="padding:7px 9px"><div class="row between small"><span>총매출 <b class="goldtxt">' + DS.fmt(g.trade.revenue) + '</b></span><span>총비용 <b>' + DS.fmt(g.trade.cost) + '</b></span><span>순이익 <b class="' + (net >= 0 ? 'jadetxt' : 'redtxt') + '">' + (net >= 0 ? '+' : '') + DS.fmt(net) + '</b></span></div>' +
       '<div class="row between small" style="margin-top:4px"><span class="muted">운송 적재</span><span><b>' + cw + '</b> / ' + cap + '</span></div><div class="bar"><i style="width:' + Math.min(100, cw / cap * 100) + '%"></i></div>' +
       '<div class="row small" style="margin-top:5px">수량: ' + [1, 5, 'max'].map(q => '<button class="chip ' + (UI.marketQty === q ? 'on' : '') + '" data-act="market-qty" data-a="' + q + '">' + (q === 'max' ? '최대' : q + '개') + '</button>').join('') + '</div></div>';
+    html += '<div class="card gold small" style="padding:6px 9px;line-height:1.5"><b class="goldtxt">흑자 무역 안내</b> — <b>주산지(초록 표시)</b>에서 사서 <b>같은 나라 다른 도시</b>에 팔면 <b class="jadetxt">+19%~+44%</b>, <b>다른 나라(조선·일본·중국)</b>에 팔면 <b class="jadetxt">+64%~+122%</b> 차익!<br><span class="tiny muted">다른 도시에서 되사서 되팔면 수입 상회가 때문에 차익이 없으니, 반드시 초록 표시가 붙은 주산지에서 매입하세요.</span></div>';
     html += '<div class="row" style="gap:5px;margin-bottom:6px">' + [['buy', '매입'], ['sell', '매도'], ['transport', '운송'], ['history', '거래 기록']].map(t => '<button class="chip ' + (UI.marketTab === t[0] ? 'on' : '') + '" data-act="market-tab" data-a="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
 
     if (UI.marketTab === 'transport') {
@@ -271,7 +275,7 @@
     // 매입/매도 목록
     let goods = DS.GOODS.slice();
     if (UI.marketTab === 'sell') goods = goods.filter(gd => (g.inv.goods[gd.id] || 0) > 0);
-    html += '<div class="tiny muted" style="margin-bottom:4px">' + (UI.marketTab === 'sell' ? '보유 물품만 표시합니다. 다른 도시의 최고 매도가를 확인하세요.' : '도시마다 시세가 다릅니다. 최고가 힌트를 보고 먼 항구로 실어 나르세요.') + '</div>';
+    html += '<div class="tiny muted" style="margin-bottom:4px">' + (UI.marketTab === 'sell' ? '보유 물품만 표시합니다. 현재 도시에서 팔면 예상 순손익과 다른 도시의 추천 판매처를 함께 보여 줍니다.' : '초록 <b class="jadetxt">주산지</b>에서만 싸게 살 수 있습니다. 각 물품의 추천 판매처·차익을 보고 국경 너머로 실어 나르세요.') + '</div>';
     if (!goods.length) html += '<div class="card small muted">판매할 물품이 없습니다. 먼저 매입하세요.</div>';
     const capNow = cap, wNow = cw;
     for (const gd of goods) {
@@ -280,15 +284,38 @@
       const pct = Math.round((mult - 1) * 100);
       const mk = g.market[node.id][gd.id]; const trend = mk.t > 0 ? '<span class="trend up">▲</span>' : mk.t < 0 ? '<span class="trend down">▼</span>' : '<span class="trend flat">–</span>';
       const own = g.inv.goods[gd.id] || 0;
-      const best = DS.bestSell(g, gd.id, node.id);
-      const bestBuy = DS.bestBuy(g, gd.id, node.id);
+      const isOrigin = gd.origin === node.id;
+      const route = DS.bestRoute(g, node.id, gd.id);
+      const hold = own > 0 ? DS.holdProfit(g, node.id, gd.id) : null;
       const qtyB = UI.marketQty === 'max' ? Math.max(0, Math.min(Math.floor(g.gold / buy), Math.floor((capNow - wNow) / gd.weight), 99 - own)) : UI.marketQty;
       const canBuy = buy * (qtyB || 1) <= g.gold && wNow + gd.weight * (qtyB || 1) <= capNow && own < 99 && qtyB > 0;
       const canSell = own > 0;
+      // 보유 짐이 있으면 원가 기준 최고 판매처를 계산
+      let bestHold = null;
+      if (hold) {
+        for (const n of DS.NODES) {
+          const rev = DS.sellPrice(g, n.id, gd.id) * hold.qty, net = rev - hold.basis;
+          if (!bestHold || net > bestHold.net) bestHold = { node: n, net, pct: Math.round(net / Math.max(1, hold.basis) * 100) };
+        }
+      }
+      // 흑자 배지
+      let badge;
+      if (hold && bestHold) {
+        const atBest = bestHold.node.id === node.id;
+        badge = '<div class="mprofit"><span>' + (atBest ? '지금 이 도시가 <b>보유 짐 최고 판매처</b>' : '보유 짐 최고 판매처: <b>' + esc(bestHold.node.name) + '</b>') + ' <span class="rate">' + (bestHold.net >= 0 ? '+' : '') + DS.fmt(bestHold.net) + '전 (' + (bestHold.pct >= 0 ? '+' : '') + bestHold.pct + '%)</span>' + (bestHold.node.region !== gd.region ? ' <span class="small">국경 무역</span>' : '') + '</span></div>';
+      } else if (isOrigin && route) {
+        badge = '<div class="mprofit"><span>주산지 <b>매입 최적</b></span><span>추천 판매처: <b>' + esc(route.node.name) + '</b> <span class="rate">+' + DS.fmt(route.profit) + '전 (+' + route.pct + '%)</span>' + (route.foreign ? ' <span class="small">국경 무역</span>' : ' <span class="small">국내</span>') + '</span></div>';
+      } else if (route && route.profit > 0) {
+        badge = '<div class="mprofit"><span>추천 판매처: <b>' + esc(route.node.name) + '</b> <span class="rate">+' + DS.fmt(route.profit) + '전 (+' + route.pct + '%)</span></span></div>';
+      } else {
+        badge = '<div class="mprofit warn"><span>수입 상회가 — 다른 도시에서 되사서 되팔아도 차익 없음' + (route ? ' <span class="small">(최선 ' + esc(route.node.name) + ' ' + (route.profit >= 0 ? '+' : '') + DS.fmt(route.profit) + '전)</span>' : '') + '</span></div>';
+      }
+      const holdHtml = hold ? '<div class="mhold"><span>보유 <b>' + own + '개</b> · 현재 도시 매도 시 예상 순손익</span> <b class="' + (hold.net >= 0 ? 'plus' : 'minus') + '">' + (hold.net >= 0 ? '+' : '') + DS.fmt(hold.net) + '전 (' + (hold.pct >= 0 ? '+' : '') + hold.pct + '%)</b><span class="muted">· 매도가 ' + DS.fmt(hold.sell) + '전/개</span></div>' : '';
       html += '<div class="mrow">' +
-        '<div class="mname">' + gd.name + ' <span class="own">보유 ' + own + '</span> <span class="region-pill r-' + gd.region + '" style="font-size:9px;padding:1px 6px">' + DS.REGIONS[gd.region].name + '</span></div>' +
+        '<div class="mname">' + gd.name + ' <span class="own">보유 ' + own + '</span> ' + (isOrigin ? '<span class="region-pill r-joseon" style="font-size:9px;padding:1px 6px;background:#2f7a5c">주산지</span>' : '') + ' <span class="region-pill r-' + gd.region + '" style="font-size:9px;padding:1px 6px">' + DS.REGIONS[gd.region].name + ' 특산</span></div>' +
         '<div class="mprice">구매 <b>' + DS.fmt(buy) + '</b>전<br>판매 <b>' + DS.fmt(sell) + '</b>전</div>' +
-        '<div class="mmeta"><span>기본가 ' + gd.base + '전</span><span>시세 <b class="' + (pct > 5 ? 'trend up' : pct < -5 ? 'trend down' : '') + '">' + (pct > 0 ? '+' : '') + pct + '%</b> ' + trend + '</span><span>무게 ' + gd.weight + '</span><span class="hint">최고가: ' + best.node.name + ' ' + DS.fmt(best.price) + '전</span><span class="muted">최저가: ' + bestBuy.node.name + ' ' + DS.fmt(bestBuy.price) + '전</span></div>' +
+        '<div class="mmeta"><span>기본가 ' + gd.base + '전</span><span>시세 <b class="' + (pct > 10 ? 'trend up' : pct < -10 ? 'trend down' : '') + '">' + (pct > 0 ? '+' : '') + pct + '%</b> ' + trend + '</span><span>무게 ' + gd.weight + '</span></div>' +
+        badge + holdHtml +
         '<div class="mactions"><button class="btn sm" data-act="market-buy" data-a="' + gd.id + '" ' + (canBuy ? '' : 'disabled') + '>매입 ' + (UI.marketQty === 'max' ? '최대' : UI.marketQty + '개') + '</button><button class="btn sm alt" data-act="market-sell" data-a="' + gd.id + '" ' + (canSell ? '' : 'disabled') + '>매도 ' + (UI.marketQty === 'max' ? '최대' : Math.min(UI.marketQty, own) + '개') + '</button></div>' +
         '</div>';
     }
@@ -509,10 +536,54 @@
   }
   UI.mobKindDesc = mobKindDesc;
 
+  /* ---------- v5 필드 화면 · 시설 드로어 ---------- */
+  function renderFieldHud() {
+    const g = DS.g; if (!g) return;
+    const node = DS.NODE[g.node]; const reg = DS.REGIONS[node.region];
+    const rp = $('fieldRegion'), fn = $('fieldNode'), fs = $('fieldSub'), mb = $('fieldMiniBtn');
+    if (rp) { rp.className = 'region-pill r-' + node.region; rp.textContent = reg.name; }
+    if (fn) fn.textContent = node.name;
+    if (fs) fs.textContent = '권장 Lv.' + node.reqLv + ' · 몬스터 무리 ' + (DS.field && DS.field.packs ? DS.field.packs.length : 11) + ' · 보스 소굴';
+    if (mb) mb.textContent = '소지도 ' + (DS.field && DS.field.minimapOn !== false ? 'ON' : 'OFF');
+  }
+  function closeFieldDrawer(silent) {
+    const d = $('fieldDrawer'); if (d) d.classList.add('hidden');
+    UI.fieldFac = null; UI.fieldFacTitle = null;
+    if (!silent && DS.field) DS.field.moveTarget = null;
+  }
+  function renderFieldDrawer() {
+    const g = DS.g; if (!g || !UI.fieldFac) return;
+    const node = DS.NODE[g.node];
+    const fac = UI.fieldFac;
+    const t = $('fdTitle'), tabs = $('fdTabs'), body = $('fdBody');
+    if (t) t.textContent = node.name + ' · ' + (UI.fieldFacTitle || '시설');
+    if (fac === 'weapon') {
+      const kind = UI.shopKind || 'weapon';
+      if (tabs) tabs.innerHTML = [['weapon', '무기점'], ['armor', '방어구점']].map(x => '<button class="' + (kind === x[0] ? 'on' : '') + '" data-act="field-shop-kind" data-a="' + x[0] + '">' + x[1] + '</button>').join('');
+      if (body) body.innerHTML = UI.renderFacility(kind, node);
+    } else {
+      if (tabs) tabs.innerHTML = '';
+      if (body) body.innerHTML = UI.renderFacility(fac, node);
+    }
+  }
+  DS.ui.openFieldFacility = function (fac, title) {
+    UI.fieldFac = fac; UI.fieldFacTitle = title || '';
+    if (fac === 'weapon') UI.shopKind = UI.shopKind || 'weapon';
+    const d = $('fieldDrawer'); if (d) d.classList.remove('hidden');
+    renderFieldDrawer();
+    DS.sfx('open');
+  };
+  DS.ui.closeFieldDrawer = function () { closeFieldDrawer(); return null; };
+  DS.acts['field-drawer-close'] = function () { closeFieldDrawer(); return null; };
+  DS.acts['field-shop-kind'] = function (ds) { UI.shopKind = ds.a; renderFieldDrawer(); return null; };
+  DS.acts['field-minimap'] = function () { DS.field.minimapOn = !DS.field.minimapOn; renderFieldHud(); return DS.field.minimapOn ? '소지도 표시' : '소지도 숨김'; };
+  DS.acts['nav-field'] = function () { UI.closeSheet(); DS.ui.showScreen('field'); return null; };
+
   /* ---------- 전투 시작/종료 ---------- */
   DS.ui.startBoss = function () {
     const g = DS.g; const node = DS.NODE[g.node]; const b = DS.NODE_BOSS[node.id];
     if (g.hero.hp <= 0) { toast('체력이 0입니다. 여관에서 회복하세요.'); return; }
+    DS.field.pendingReturn = (DS.ui.screen === 'field') ? 'field' : null;
     const low = g.hero.lv + 4 < b.lv;
     const go = () => { const r = DS.battle.start({ kind: 'boss', nodeId: node.id, bossId: b.id }); if (!r.ok) toast(r.msg); };
     if (low) DS.ui.dialog({ title: '권장 레벨 미달', html: '<div class="small">' + esc(b.name) + '은(는) Lv.' + b.lv + ' 권장입니다. 현재 주인공은 Lv.' + g.hero.lv + '입니다.<br>그래도 도전하시겠습니까?</div>', buttons: [{ label: '도전', act: 'boss-go', cls: 'red' }, { label: '취소', act: 'dialog-close', cls: 'alt' }] });
@@ -525,6 +596,7 @@
     if (!r.ok) toast(r.msg);
   };
   DS.battle.onEnd = function (res) {
+    DS.battle.lastResult = res;
     const out = DS.battle.lastGrant || null;
     DS.ui.showBattleResult(res);
   };
@@ -562,8 +634,11 @@
       if (out.ending) { title = '천하의 바다를 열다 — 남해의 해신 격파!'; html = '<div class="card gold small" style="margin-bottom:6px">조선·일본·중국 17개 거점을 잇는 거대한 상단이 되었습니다. 광주의 남해용왕을 꺾고, 이제 동방의 모든 항구가 당신의 이름을 부릅니다.</div>' + html; }
     }
     let btns;
-    if (enc && res.retreat) btns = [{ label: '지도로 돌아가기', act: 'enc-retreat-return', cls: 'alt' }];
+    const fromField = (enc && enc.field) || DS.field.pendingReturn === 'field';
+    if (enc && enc.field) btns = [{ label: '필드로 돌아가기', act: 'field-return', cls: (res.win ? 'jade' : 'alt') }];
+    else if (enc && res.retreat) btns = [{ label: '지도로 돌아가기', act: 'enc-retreat-return', cls: 'alt' }];
     else if (enc && res.win) btns = [{ label: '이동 재개', act: 'enc-resume', cls: 'jade' }];
+    else if (fromField) btns = [{ label: '필드로 돌아가기', act: 'battle-return', cls: (res.win ? 'jade' : 'alt') }];
     else btns = [{ label: '마을로 돌아가기', act: 'battle-return', cls: cls === 'alt' ? 'alt' : cls }];
     DS.ui.dialog({ title, html, buttons: btns });
     DS.ui.saveAuto();
@@ -658,10 +733,25 @@
   /* ---------- 전투 결과 후 ---------- */
   DS.acts['battle-return'] = function () {
     DS.ui.closeDialog();
+    if (DS.field && DS.field.pendingReturn === 'field') {
+      if (DS.field.afterBattle) DS.field.afterBattle(DS.battle.lastResult);
+      DS.field.pendingReturn = null;
+      DS.ui.showScreen('field');
+      DS.ui.saveAuto();
+      return;
+    }
     DS.ui.villageFac = 'market';
     DS.ui.showScreen('village');
   };
-  DS.acts['dialog-close'] = function () { DS.ui.closeDialog(); };
+  DS.acts['field-return'] = function () {
+    DS.ui.closeDialog();
+    if (DS.field && DS.field.afterBattle) DS.field.afterBattle(DS.battle.lastResult || { encounter: null });
+    if (DS.field) DS.field.pendingReturn = null;
+    DS.ui.showScreen('field');
+    DS.ui.saveAuto();
+    return;
+  };
+  DS.acts['dialog-close'] = function () { DS.ui.closeDialog(); if (DS.field && !DS.battle.active) DS.field.pendingReturn = null; };
   DS.acts['boss-go'] = function () { DS.ui.closeDialog(); const r = DS.battle.start({ kind: 'boss', nodeId: DS.g.node }); if (!r.ok) DS.ui.toast(r.msg); };
 
   /* ---------- 월드/마을 액션 ---------- */
@@ -768,15 +858,17 @@
     DS.ui.saveAuto();
     renderWorldPanel(); DS.ui.updateTopbar();
     DS.world.ensureSelection && DS.world.ensureSelection();
-    DS.ui.toast(n.name + ' 도착' + (isNew ? ' — 새로운 거점을 개방했습니다!' : ''), 2600);
+    DS.ui.toast(n.name + ' 도착' + (isNew ? ' — 새로운 거점을 개방했습니다!' : '') + ' — 필드로 들어갑니다.', 2600);
+    // 거점 도착 시 넓은 필드로 복귀
+    if (DS.ui.screen === 'world') { DS.ui.showScreen('field'); }
   };
 
   /* ---------- 마을 열기 ---------- */
   DS.ui.openVillage = function () {
     const g = DS.g; if (!g) return;
     if (g.travel) { DS.ui.toast('이동 중에는 마을에 들어갈 수 없습니다.'); return; }
-    if (DS.ui.screen !== 'village') { UI.villageFac = UI.villageFac || 'market'; DS.ui.showScreen('village'); }
-    else renderVillage();
+    // v5: 마을 입장 → 넓은 필드맵으로 복귀
+    DS.ui.showScreen('field');
   };
 
   /* ---------- 액션 디스패처 ---------- */
@@ -815,5 +907,6 @@
   DS.ui.initCanvas = function () {
     DS.world.init($('worldCanvas'));
     DS.battle.init($('battleCanvas'));
+    if (DS.field && DS.field.init) DS.field.init($('fieldCanvas'));
   };
 })();
