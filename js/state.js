@@ -35,7 +35,7 @@
       stats: { soldTotal: 0, soldByGood: {}, boughtTotal: 0, hired: 0, promotions: 0, battlesWon: 0, battlesLost: 0, bossKills: 0, travelCount: 0, distance: 0, crafted: 0 },
       flags: {},
       settings: { sound: true, autoBattle: false, speed: 1 },
-      travel: null,
+      travel: null, encounter: null, encounterCd: 0,
       savedAt: 0
     };
     for (const n of DS.NODES) {
@@ -616,6 +616,8 @@
       st.fac[n.id] = st.fac[n.id] || {};
     }
     st.travel = null;
+    st.encounter = null;
+    st.encounterCd = 0;
   }
   DS.migrate = function (raw) {
     if (!raw || typeof raw !== 'object') return null;

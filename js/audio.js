@@ -6,7 +6,8 @@
   const NOTES = {
     click: [420, 520], trade: [620, 780], coin: [880, 1120], equip: [500, 660, 820], levelup: [523, 659, 784, 1047],
     hit: [180, 120], skill: [520, 760, 980], heal: [660, 880], win: [392, 523, 659, 784], lose: [330, 262, 196],
-    travel: [294, 392, 494], boss: [110, 92, 138], error: [200, 160], open: [440, 560]
+    travel: [294, 392, 494], boss: [110, 92, 138], error: [200, 160], open: [440, 560],
+    encounter: [233, 175, 131, 98], flee: [392, 523, 659]
   };
   function ensure() {
     if (muted) return null;
@@ -23,7 +24,7 @@
     notes.forEach((f, i) => {
       const t = now + i * 0.075;
       const o = a.createOscillator(), g = a.createGain();
-      o.type = (kind === 'boss' || kind === 'hit' || kind === 'lose') ? 'triangle' : kind === 'trade' || kind === 'coin' ? 'square' : 'sine';
+      o.type = (kind === 'boss' || kind === 'hit' || kind === 'lose' || kind === 'encounter') ? 'triangle' : kind === 'trade' || kind === 'coin' ? 'square' : 'sine';
       o.frequency.value = f;
       const vol = kind === 'trade' || kind === 'coin' ? 0.028 : 0.05;
       g.gain.setValueAtTime(0.0001, t);

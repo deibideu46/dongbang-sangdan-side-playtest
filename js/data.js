@@ -105,6 +105,48 @@
     return out;
   };
 
+  /* ---------------- 월드맵 적군 순찰대 (실시간 조우) -------------
+     모든 노선 위를 실시간으로 순찰한다. 보스 순찰대(bossId)는 도주 불가. */
+  DS.PATROLS = [
+    // 조선
+    { id: 'pt_uiju', a: 'uiju', b: 'pyongyang', region: 'joseon', kind: 'bandit', name: '국경 산적떼', lv: 5, count: 4, speed: 17, lo: 0.2, hi: 0.8, phase: 0.4 },
+    { id: 'pt_pyongyang', a: 'pyongyang', b: 'hanyang', region: 'joseon', kind: 'bandit', name: '대동강 도적', lv: 2, count: 3, speed: 15, lo: 0.12, hi: 0.88, phase: 0.72 },
+    { id: 'pt_jemulpo', a: 'hanyang', b: 'jemulpo', region: 'joseon', kind: 'bandit', name: '포구 밀수꾼', lv: 3, count: 3, speed: 15, lo: 0.15, hi: 0.85, phase: 0.28 },
+    { id: 'pt_busanboss', a: 'hanyang', b: 'busanpo', region: 'joseon', kind: 'bandit', name: '흑풍대왕의 순찰대', lv: 2, count: 3, speed: 13, lo: 0.2, hi: 0.8, phase: 0.62, bossId: 'b_hanyang' },
+    { id: 'pt_jemulpojeju', a: 'jemulpo', b: 'jeju', region: 'joseon', kind: 'pirate', name: '서해 해적선', lv: 6, count: 3, speed: 14, lo: 0.2, hi: 0.8, phase: 0.55 },
+    { id: 'pt_busanjeju', a: 'busanpo', b: 'jeju', region: 'joseon', kind: 'pirate', name: '남해 해적선', lv: 8, count: 4, speed: 14, lo: 0.2, hi: 0.8, phase: 0.35 },
+    // 황해 · 중국
+    { id: 'pt_uijudeng', a: 'uiju', b: 'dengzhou', region: 'joseon', kind: 'pirate', name: '황해 해적선', lv: 18, count: 4, speed: 15, lo: 0.25, hi: 0.75, phase: 0.5 },
+    { id: 'pt_dengjemul', a: 'dengzhou', b: 'jemulpo', region: 'china', kind: 'pirate', name: '산둥 해적선', lv: 19, count: 4, speed: 15, lo: 0.25, hi: 0.75, phase: 0.5 },
+    { id: 'pt_suzhoujeju', a: 'suzhou', b: 'jeju', region: 'china', kind: 'sorcerer', name: '남해 마교도선', lv: 22, count: 3, speed: 15, lo: 0.25, hi: 0.75, phase: 0.5 },
+    { id: 'pt_dengsuzhou', a: 'dengzhou', b: 'suzhou', region: 'china', kind: 'bandit', name: '녹림 수적', lv: 21, count: 4, speed: 17, lo: 0.2, hi: 0.8, phase: 0.4 },
+    { id: 'pt_suzhouhang', a: 'suzhou', b: 'hangzhou', region: 'china', kind: 'bandit', name: '연백의 수적 패거리', lv: 27, count: 3, speed: 13, lo: 0.15, hi: 0.85, phase: 0.62, bossId: 'b_suzhou' },
+    { id: 'pt_hangningbo', a: 'hangzhou', b: 'ningbo', region: 'china', kind: 'sorcerer', name: '사파 술사 무리', lv: 25, count: 3, speed: 16, lo: 0.15, hi: 0.85, phase: 0.3 },
+    { id: 'pt_ningquan', a: 'ningbo', b: 'quanzhou', region: 'china', kind: 'pirate', name: '동해 해적선', lv: 27, count: 4, speed: 14, lo: 0.25, hi: 0.75, phase: 0.5 },
+    { id: 'pt_quanguang', a: 'quanzhou', b: 'guangzhou', region: 'china', kind: 'sorcerer', name: '해상 마교도', lv: 30, count: 4, speed: 14, lo: 0.25, hi: 0.75, phase: 0.5 },
+    // 일본
+    { id: 'pt_busantsushima', a: 'busanpo', b: 'tsushima', region: 'japan', kind: 'pirate', name: '왜구 선단', lv: 9, count: 4, speed: 14, lo: 0.25, hi: 0.75, phase: 0.5 },
+    { id: 'pt_tsushimahakata', a: 'tsushima', b: 'hakata', region: 'japan', kind: 'ninja', name: '해협 왜구 척후대', lv: 11, count: 3, speed: 16, lo: 0.2, hi: 0.8, phase: 0.4 },
+    { id: 'pt_jejunagasaki', a: 'jeju', b: 'nagasaki', region: 'japan', kind: 'pirate', name: '남해 왜구선', lv: 12, count: 4, speed: 14, lo: 0.25, hi: 0.75, phase: 0.5 },
+    { id: 'pt_hakatanagasaki', a: 'hakata', b: 'nagasaki', region: 'japan', kind: 'samurai', name: '사사키의 순찰대', lv: 15, count: 3, speed: 15, lo: 0.15, hi: 0.85, phase: 0.5, bossId: 'b_hakata' },
+    { id: 'pt_nagasakisakai', a: 'nagasaki', b: 'sakai', region: 'japan', kind: 'pirate', name: '서일본 해적선', lv: 14, count: 4, speed: 14, lo: 0.25, hi: 0.75, phase: 0.5 },
+    { id: 'pt_sakaiedo', a: 'sakai', b: 'edo', region: 'japan', kind: 'samurai', name: '낭인 무리', lv: 17, count: 4, speed: 16, lo: 0.2, hi: 0.8, phase: 0.45 },
+    { id: 'pt_naganingbo', a: 'nagasaki', b: 'ningbo', region: 'china', kind: 'pirate', name: '국제 해적선', lv: 23, count: 4, speed: 14, lo: 0.25, hi: 0.75, phase: 0.5 }
+  ];
+  DS.ENCOUNTER = {
+    alertR: 30,        // 월드 좌표 기준 조우 경계 원 반지름
+    meetChance: 0.66,  // 경계 원에 닿았을 때 실제 조우 확률(일반)
+    eliteChance: 0.86,
+    bossChance: 0.5,   // 보스 순찰대 조우 확률
+    bossFlee: 0.15,    // 보스 순찰대 상대 도주 성공 확률(매우 낮음)
+    cooldown: 5.5,     // 이동 시간 기준 재조우 쿨다운(초) — 한 구간 연속 조우 방지
+    fleeImmunity: 6.0, // 도주 성공 후 무적(이동 초)
+    daze: 9,           // 도주 성공 시 순찰대가 흔들리는 시간(실시간 초)
+    respawn: 45,       // 격퇴된 순찰대 재출현까지(실시간 초)
+    graceLeg: 0.16,    // 구간 출발 직후 면제(초)
+    graceEnd: 0.18     // 구간 도착 직전 면제(초)
+  };
+
   /* ---------------- 도시별 시세 배율 ---------------- */
   function hashStr(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
   DS.MUL = {};
