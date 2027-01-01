@@ -19,6 +19,7 @@
   /* ---------- 스프라이트 · 전장 배경 에셋 ---------- */
   const SPR = {
     hero: { leader: 'img/sprites/hero_leader.webp', warrior: 'img/sprites/hero_warrior.webp', merchant: 'img/sprites/hero_merchant.webp', scholar: 'img/sprites/hero_scholar.webp' },
+    heroF: { leader: 'img/sprites/hero_female_leader.webp', warrior: 'img/sprites/hero_female_warrior.webp', merchant: 'img/sprites/hero_female_merchant.webp', scholar: 'img/sprites/hero_female_scholar.webp' },
     merc: { spear: 'img/sprites/merc_spear.webp', archer: 'img/sprites/merc_archer.webp', mage: 'img/sprites/merc_mage.webp', healer: 'img/sprites/merc_healer.webp', shield: 'img/sprites/merc_shield.webp', scholar: 'img/sprites/merc_scholar.webp', summoner: 'img/sprites/merc_summoner.webp', porter: 'img/sprites/merc_porter.webp' },
     spirit: 'img/sprites/spirit.webp',
     enemy: function (kind) { return 'img/sprites/enemy_' + (kind || 'bandit') + '.webp'; },
@@ -32,6 +33,7 @@
     if (preloadAssets.done) return; preloadAssets.done = true;
     const list = [];
     for (const k in SPR.hero) list.push(SPR.hero[k]);
+    for (const k in SPR.heroF) list.push(SPR.heroF[k]);
     for (const k in SPR.merc) list.push(SPR.merc[k]);
     for (const k in SPR.bg) list.push(SPR.bg[k]);
     list.push(SPR.spirit);
@@ -41,7 +43,7 @@
   }
   function spriteFor(u) {
     if (u.side === 'ally') {
-      if (u.refType === 'hero') return SPR.hero[u.cls] || SPR.hero.merchant;
+      if (u.refType === 'hero') { const map = u.gender === 'female' ? SPR.heroF : SPR.hero; return map[u.cls] || map.leader || SPR.hero.leader; }
       if (u.refType === 'summon') return SPR.spirit;
       return SPR.merc[u.cls] || SPR.merc.spear;
     }
@@ -251,7 +253,7 @@
   function allyFromHero(st, hs) {
     return {
       uid: 'u' + (uidSeq++), side: 'ally', refType: 'hero', refId: 'hero', name: st.name, level: st.hero.lv,
-      portrait: DS.HERO_CLASSES[st.heroClass].portrait, cls: st.heroClass, weaponClass: st.heroClass === 'warrior' ? 'sword' : st.heroClass === 'merchant' ? 'sword' : st.heroClass === 'scholar' ? 'staff' : 'sword',
+      portrait: DS.heroPortrait ? DS.heroPortrait(st) : DS.HERO_CLASSES[st.heroClass].portrait, gender: DS.genderKey ? DS.genderKey(st) : 'male', cls: st.heroClass, weaponClass: st.heroClass === 'warrior' ? 'sword' : st.heroClass === 'merchant' ? 'sword' : st.heroClass === 'scholar' ? 'staff' : 'sword',
       skills: hs.skills, atkKind: hs.atkKind, magic: hs.magic, hp: Math.max(1, Math.min(hs.maxHp, st.hero.hp || hs.maxHp)), maxHp: hs.maxHp,
       mp: Math.min(hs.maxMp, Math.max(0, st.hero.mp || 0)), maxMp: hs.maxMp, atk: hs.atk, def: hs.def, range: hs.range, aspd: hs.aspd, move: hs.move,
       x: 0, y: 0, tx: 0, ty: 0, target: null, order: 'idle', cd: 0, skillCds: {}, queuedSkill: null, buffs: [], stunUntil: 0, rootUntil: 0, slowUntil: 0, alive: true, selected: false, color: '#3f7d8c', size: 1,

@@ -15,7 +15,7 @@
       <div class="meter exp" title="경험치"><i id="tbExp"></i><span id="tbExpTxt"></span></div>
       <div class="tb-vitals"><div class="meter hp" title="체력"><i id="tbHp"></i></div><div class="meter mp" title="마력"><i id="tbMp"></i></div></div>
     </div>
-    <div class="tb-right"><span id="tbGold" class="gold">900전</span><span id="tbCargo" class="cargo">0/40</span><span id="tbFame" class="fame">명성 0</span><button id="tbMenu" class="icon-btn" data-act="open-menu" aria-label="메뉴">≡</button></div>
+    <div class="tb-right"><span id="tbGold" class="gold">900전</span><span id="tbCargo" class="cargo">0/40</span><span id="tbFame" class="fame">명성 0</span><button id="tbBgm" class="icon-btn bgm-btn" data-act="toggle-bgm" data-bgm-btn aria-label="BGM 음소거" title="BGM 끄기">🔊</button><button id="tbMenu" class="icon-btn" data-act="open-menu" aria-label="메뉴">≡</button></div>
   </header>
 
   <main id="stage">
@@ -116,6 +116,7 @@
           <div class="bh-bossbar"><i id="btBossFill"></i></div>
         </div>
         <div class="bh-ctrl">
+          <button data-act="toggle-bgm" data-bgm-btn class="bgm-toggle" aria-label="BGM 음소거" title="BGM 끄기">🔊</button>
           <button data-act="b-speed" id="btSpeed" title="배속 순환 (1× → 2× → 4×)">2×</button>
           <button data-act="b-auto" id="btAuto">자동 OFF</button>
           <button data-act="b-pause" id="btPause">⏸ 일시정지</button>
@@ -169,6 +170,7 @@
   </div>
 
   <section id="scr-title" class="screen active">
+    <button id="titleBgm" class="icon-btn bgm-btn title-bgm" data-act="toggle-bgm" data-bgm-btn aria-label="BGM 음소거" title="BGM 끄기">🔊</button>
     <div class="title-bg"></div>
     <div class="title-shade"></div>
     <div class="title-wrap">

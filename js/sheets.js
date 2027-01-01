@@ -90,7 +90,7 @@
     const hs = DS.heroStats(g), h = g.hero, cls = DS.HERO_CLASSES[g.heroClass];
     const need = DS.expNeed(h.lv);
     const statDefs = [['str', '힘', '물리 공격·운반'], ['agi', '민첩', '공격속도·이동'], ['vit', '생명', '최대 체력·방어'], ['int', '지력', '마력·마법 공격']];
-    let html = '<div class="card gold"><div class="row" style="align-items:flex-start;gap:10px"><img src="' + cls.portrait + '" alt="" style="width:82px;height:82px;border-radius:12px;object-fit:cover;border:1px solid var(--gold2);flex:none;' + (h.appearance === 1 ? 'filter:sepia(.55) saturate(1.3)' : '') + '"><div style="flex:1;min-width:0"><div class="row between"><b style="font-family:var(--serif);font-size:18px;color:var(--gold)">' + esc(g.name) + '</b><span class="chip">' + cls.name + ' · ' + g.origin + ' · ' + g.gender + '</span></div>' +
+    let html = '<div class="card gold"><div class="row" style="align-items:flex-start;gap:10px"><img src="' + DS.heroPortrait(g) + '" alt="" style="width:82px;height:82px;border-radius:12px;object-fit:cover;border:1px solid var(--gold2);flex:none;' + (h.appearance === 1 ? 'filter:sepia(.55) saturate(1.3)' : '') + '"><div style="flex:1;min-width:0"><div class="row between"><b style="font-family:var(--serif);font-size:18px;color:var(--gold)">' + esc(g.name) + '</b><span class="chip">' + cls.name + ' · ' + g.origin + ' · ' + DS.genderLabel(g) + '</span></div>' +
       '<div class="small muted">Lv.' + h.lv + ' · EXP ' + fmtN(h.exp) + '/' + fmtN(need) + ' · 명성 ' + g.fame + '</div><div class="bar"><i style="width:' + Math.min(100, h.exp / need * 100) + '%"></i></div>' +
       '<div class="row small" style="gap:4px;margin-top:4px"><span class="chip">체력 ' + Math.ceil(h.hp) + '/' + hs.maxHp + '</span><span class="chip">마력 ' + Math.floor(h.mp) + '/' + hs.maxMp + '</span><span class="chip">공격 ' + hs.atk + '</span><span class="chip">방어 ' + hs.def + '</span></div>' +
       '<div class="tiny muted" style="margin-top:3px">공격속도 ' + hs.aspd + ' · 이동 ' + hs.move + ' · 사거리 ' + hs.range + ' · ' + (hs.atkKind === 'melee' ? '근접' : hs.atkKind === 'ranged' ? '원거리' : '마법') + '</div></div></div>';
@@ -258,6 +258,7 @@
       return ok ? '능력치를 올렸습니다.' : '남은 포인트가 없습니다.';
     },
     'toggle-sound': function () { const g = DS.g; g.settings.sound = !g.settings.sound; DS.setSound(g.settings.sound); DS.ui.saveAuto(); return g.settings.sound ? '효과음 켜짐' : '효과음 꺼짐'; },
+    'toggle-bgm': function () { const on = DS.bgm.toggle(); return on ? 'BGM 켜짐' : 'BGM 음소거'; },
     'toggle-autobattle': function () { const g = DS.g; g.settings.autoBattle = !g.settings.autoBattle; DS.ui.saveAuto(); return '자동전투 기본값: ' + (g.settings.autoBattle ? 'ON' : 'OFF'); },
     'toggle-speed': function () { const g = DS.g; g.settings.speed = g.settings.speed === 1 ? 2 : g.settings.speed === 2 ? 4 : 1; DS.ui.saveAuto(); return '전투 배속 기본값: ' + g.settings.speed + '×'; },
     'save-manual': function () { const ok = DS.saveToStorage(DS.g, 'manual'); DS.ui.saveAuto(); return ok ? '수동 저장 완료.' : '저장에 실패했습니다.'; },

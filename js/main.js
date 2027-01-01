@@ -25,6 +25,7 @@
   function loop(t) {
     const dt = Math.min(0.1, Math.max(0, (t - last) / 1000)); last = t;
     try {
+      if (DS.bgm && DS.bgm.sync) DS.bgm.sync();
       if (DS.ui && DS.ui.screen === 'world') {
         DS.world.tick(dt);
         DS.world.draw();
