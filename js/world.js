@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================
-   동방상단 — 동아시아 월드맵 (조선·일본·중국)
+   동방상단 — 동아시아 월드맵 (조선·일본·중국) + 실시간 적군 조우
    ============================================================ */
 (function () {
   const DS = window.DS;
@@ -14,14 +14,23 @@
     time: 0, anim: 0,
     onSelect: null, onArrive: null, onTick: null,
     initialized: false,
-    lastW: 0, lastH: 0
+    lastW: 0, lastH: 0,
+    patrols: [], patrolReady: false, iconImg: {},
+    encFx: 0
   };
 
   function img() { return DS.g ? DS.g : null; }
 
+  const IMGC = {};
+  function imcache(src) { if (!IMGC[src]) { const i = new Image(); i.src = src; IMGC[src] = i; } return IMGC[src]; }
+  function ready(im) { return im && im.complete && im.naturalWidth > 0; }
+
   W.init = function (canvas) {
     W.canvas = canvas; W.ctx = canvas.getContext('2d');
     W.img = new Image(); W.img.onload = function () { W.imgReady = true; }; W.img.src = 'img/map.jpg';
+    W.iconImg.cart = imcache('img/sprites/icon_cart.webp');
+    W.iconImg.ship = imcache('img/sprites/icon_ship.webp');
+    initPatrols();
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerup', onUp);
@@ -157,6 +166,73 @@
     zoomAt(W.cw / 2, W.ch / 2, f);
   };
 
+  /* ---------- 적군 순찰대 ---------- */
+  function patrolEdge(def) {
+    for (const e of DS.EDGES) {
+      if ((e.a === def.a && e.b === def.b) || (e.a === def.b && e.b === def.a)) return e;
+    }
+    return null;
+  }
+  function initPatrols() {
+    W.patrols = (DS.PATROLS || []).map(function (def, idx) {
+      const edge = patrolEdge(def);
+      const r = {
+        def: def, edge: edge, len: edge ? DS.routeLength(edge) : 1,
+        phi: def.phase == null ? 0.5 : def.phase,
+        dir: (idx % 2) ? 1 : -1,
+        x: 0, y: 0, dazeUntil: 0, respawnAt: 0, near: false
+      };
+      updatePatrolPos(r);
+      return r;
+    });
+    W.patrolReady = true;
+  }
+  function updatePatrolPos(r) {
+    const d = r.def, e = r.edge; if (!e) return;
+    const lo = d.lo == null ? 0.2 : d.lo, hi = d.hi == null ? 0.8 : d.hi;
+    const t = lo + (hi - lo) * DS.clamp(r.phi, 0, 1);
+    const p = DS.edgePoint(e, t, e.a);
+    // 살아 움직이는 느낌의 좌우 흔들림
+    const A = DS.NODE[e.a], Bn = DS.NODE[e.b];
+    const dx = Bn.x - A.x, dy = Bn.y - A.y, dd = Math.hypot(dx, dy) || 1;
+    const wob = Math.sin(W.time * 1.7 + e.i * 1.3 + (d.lv || 1) * 0.7) * 4.5;
+    r.x = p.x - dy / dd * wob; r.y = p.y + dx / dd * wob;
+  }
+  function updatePatrols(dt) {
+    if (!W.patrolReady) initPatrols();
+    for (const r of W.patrols) {
+      if (!r.edge) continue;
+      if (r.respawnAt && W.time < r.respawnAt) continue;
+      if (r.dazeUntil && W.time < r.dazeUntil) { updatePatrolPos(r); continue; }
+      const d = r.def, e = r.edge;
+      const lo = d.lo == null ? 0.2 : d.lo, hi = d.hi == null ? 0.8 : d.hi;
+      const span = Math.max(1, r.len * (hi - lo));
+      r.phi += r.dir * (d.speed || 15) * dt / span;
+      if (r.phi >= 1) { r.phi = 1; r.dir = -1; }
+      else if (r.phi <= 0) { r.phi = 0; r.dir = 1; }
+      updatePatrolPos(r);
+    }
+  }
+  function patrolSrc(def) {
+    if (def.bossId) return 'img/sprites/boss_' + def.bossId.replace(/^b_/, '') + '.webp';
+    return 'img/sprites/enemy_' + def.kind + '.webp';
+  }
+  W.nearbyPatrol = function () {
+    const g = img(); if (!g || !g.travel || g.encounter) return null;
+    const pos = W.heroPos(); if (!pos) return null;
+    const st = g.travel.steps[g.travel.idx]; if (!st) return null;
+    const E = DS.ENCOUNTER;
+    let best = null, bd = E.alertR * 2.4;
+    for (const r of W.patrols) {
+      if (!r.edge || r.edge.i !== st.edgeIdx) continue;
+      if (r.respawnAt && W.time < r.respawnAt) continue;
+      if (r.dazeUntil && W.time < r.dazeUntil) continue;
+      const d = Math.hypot(r.x - pos.x, r.y - pos.y);
+      if (d < bd) { bd = d; best = r; }
+    }
+    return best ? { def: best.def, dist: bd } : null;
+  };
+
   /* ---------- 이동 ---------- */
   W.travelPlan = function (destId) {
     const g = img(); if (!g || g.travel) return null;
@@ -169,6 +245,7 @@
     const g = img(); if (!g) return { ok: false, msg: '게임이 없습니다.' };
     if (g.travel) return { ok: false, msg: '이미 이동 중입니다.' };
     if (destId === g.node) return { ok: false, msg: '현재 위치입니다.' };
+    if (g.encounter) return { ok: false, msg: '조우를 처리한 뒤 출발하세요.' };
     const edges = DS.findPath(g.node, destId);
     if (!edges) return { ok: false, msg: '연결된 길이 없습니다.' };
     const info = DS.pathCost(edges);
@@ -178,10 +255,17 @@
       const r = DS.routeInfo(e.edge, e.from);
       return { edgeIdx: e.edge.i, from: e.from, to: e.to, li: r.li, dur: Math.max(1.3, Math.min(2.6, r.li / 130)) };
     });
-    g.travel = { to: destId, steps, idx: 0, t: 0, elapsed: 0, total: steps.reduce((a, s) => a + s.dur, 0) };
+    g.travel = { to: destId, steps, idx: 0, t: 0, elapsed: 0, total: steps.reduce((a, s) => a + s.dur, 0), rolls: {} };
     g.stats.travelCount++;
     g.stats.distance += info.li;
     W.selected = destId;
+    // 이동 중에는 카메라가 상단을 따라가며 주변을 비춘다
+    if (W.cam.z < 1.55) {
+      W.cam.z = 1.6;
+      const p0 = DS.NODE[g.node];
+      W.cam.x = p0.x; W.cam.y = p0.y;
+      clampCam();
+    }
     DS.sfx('travel');
     return { ok: true, msg: DS.NODE[destId].name + '으로 출발! (' + DS.fmt(info.cost) + '전 · ' + info.minutes + '분)' };
   };
@@ -193,6 +277,7 @@
     const g = img(), tr = g.travel; if (!tr) return;
     const dest = tr.to;
     g.travel = null;
+    g.encounter = null;
     g.node = dest;
     const isNew = !g.visited.includes(dest);
     if (isNew) g.visited.push(dest);
@@ -204,11 +289,24 @@
   W.tick = function (dt) {
     W.time += dt; W.anim += dt;
     const g = img(); if (!g) return;
+    updatePatrols(dt);
+    if (g.encounter) {
+      // 조우 연출 중: 이동을 그 지점에 정지시키고 카메라만 조우 지점으로 줌인
+      const zx = g.encounter.x, zy = g.encounter.y;
+      const ez = Math.max(W.cam.z, 1.8);
+      const k = Math.min(1, dt * 5.5);
+      W.cam.z += (ez - W.cam.z) * k;
+      W.cam.x += (zx - W.cam.x) * k;
+      W.cam.y += (zy - W.cam.y) * k;
+      clampCam();
+      return;
+    }
     if (g.travel) {
       const tr = g.travel;
+      if ((g.encounterCd || 0) > 0) g.encounterCd = Math.max(0, g.encounterCd - dt);
       tr.elapsed += dt;
       tr.t += dt;
-      while (tr.t >= tr.steps[tr.idx].dur) {
+      while (tr.idx < tr.steps.length && tr.t >= tr.steps[tr.idx].dur) {
         tr.t -= tr.steps[tr.idx].dur;
         tr.idx++;
         if (tr.idx >= tr.steps.length) { finishTravel(); return; }
@@ -219,6 +317,9 @@
         W.cam.y += (pos.y - W.cam.y) * Math.min(1, dt * 2.6);
         clampCam();
       }
+      checkEncounter();
+    } else {
+      for (const r of W.patrols) r.near = false;
     }
   };
   W.heroPos = function () {
@@ -229,67 +330,262 @@
     return { x: p.x, y: p.y, mode: edge.type, edge, from: st.from, to: st.to };
   };
 
+  function checkEncounter() {
+    const g = img(); if (!g || !g.travel || g.encounter) return;
+    if ((g.encounterCd || 0) > 0) return;
+    const E = DS.ENCOUNTER, tr = g.travel;
+    const st = tr.steps[tr.idx]; if (!st) return;
+    if (tr.t < E.graceLeg || tr.t > st.dur - E.graceEnd) return;
+    const pos = W.heroPos(); if (!pos) return;
+    for (const r of W.patrols) {
+      if (!r.edge) continue;
+      // 현재 지나는 노선 위의 순찰대만 조우 판정 (인접 노선의 순찰대는 해당 노선에서 만난다)
+      if (r.edge.i !== st.edgeIdx) { r.near = false; continue; }
+      if (r.respawnAt && W.time < r.respawnAt) continue;
+      if (r.dazeUntil && W.time < r.dazeUntil) continue;
+      const d = Math.hypot(r.x - pos.x, r.y - pos.y);
+      r.near = d < E.alertR * 2.0;
+      if (d > E.alertR) continue;
+      // 구간 도착 직전/출발 직후에는 조우하지 않음 — 단, 보스 순찰대는 예외 없음
+      const legKey = tr.idx + ':' + r.def.id;
+      tr.rolls = tr.rolls || {};
+      if (tr.rolls[legKey]) continue;
+      tr.rolls[legKey] = true;
+      let ch = r.def.bossId ? E.bossChance : (r.def.elite ? E.eliteChance : E.meetChance);
+      if (!r.def.bossId) {
+        ch += (g.hero.lv - r.def.lv) * 0.02;
+        if (g.hero.lv >= r.def.lv + 6) ch -= 0.16;
+      }
+      ch = DS.clamp(ch, 0.3, 1);
+      if (Math.random() <= ch) { W.startEncounter(r); return; }
+      DS.ui.toast('위험 구간 통과 — ' + r.def.name + '의 눈을 피했습니다.', 1700);
+    }
+  }
+
+  W.startEncounter = function (r) {
+    const g = img(); if (!g || !g.travel || g.encounter || !r) return null;
+    const tr = g.travel, st = tr.steps[tr.idx], edge = DS.EDGES[st.edgeIdx];
+    const pos = W.heroPos();
+    let near = DS.NODE[st.from], nd = 1e9;
+    for (const n of DS.NODES) { const dd = Math.hypot(n.x - pos.x, n.y - pos.y); if (dd < nd) { nd = dd; near = n; } }
+    const d = r.def;
+    g.encounter = {
+      pid: d.id, kind: d.kind, name: d.name, lv: d.lv, count: d.count || 3, elite: !!d.elite,
+      bossId: d.bossId || null, region: d.region, mode: edge.type, edgeIdx: edge.i,
+      from: st.from, to: st.to, nodeId: near.id, x: Math.round(pos.x), y: Math.round(pos.y),
+      progress: { idx: tr.idx, t: Math.round(tr.t * 1000) / 1000, elapsed: Math.round(tr.elapsed * 1000) / 1000 },
+      at: Date.now(), state: 'intro'
+    };
+    DS.sfx && DS.sfx('encounter');
+    if (DS.ui && DS.ui.showEncounter) DS.ui.showEncounter(g.encounter);
+    return g.encounter;
+  };
+  // 테스트/스크린샷용: 특정 순찰대를 즉시 조우
+  W.debugStartEncounter = function (pid) {
+    const g = img(); if (!g || !g.travel) return null;
+    const r = W.patrols.find(p => p.def.id === pid) || W.patrols[0];
+    if (!r) return null;
+    const tr = g.travel, st = tr.steps[tr.idx];
+    // 해당 순찰대가 현재 구간 위에 있도록 위치를 맞춘다
+    const edge = DS.EDGES[st.edgeIdx];
+    if (r.edge === edge) {
+      const t = DS.clamp(tr.t / st.dur, 0.2, 0.8);
+      r.phi = DS.clamp((t - r.def.lo) / Math.max(0.01, r.def.hi - r.def.lo), 0, 1);
+      updatePatrolPos(r);
+      r.x = pos_at(edge, tr.t / st.dur, st.from).x; r.y = pos_at(edge, tr.t / st.dur, st.from).y;
+    } else {
+      r.edge = edge; r.len = DS.routeLength(edge);
+      r.x = pos_at(edge, 0.5, st.from).x; r.y = pos_at(edge, 0.5, st.from).y;
+    }
+    return W.startEncounter(r);
+  };
+  function pos_at(edge, t, from) { return DS.edgePoint(edge, t, from); }
+
+  W.onEncounterDefeated = function (pid) {
+    const r = W.patrols.find(p => p.def.id === pid); if (!r) return;
+    r.respawnAt = W.time + (DS.ENCOUNTER.respawn || 45);
+  };
+  W.dazePatrol = function (pid) {
+    const r = W.patrols.find(p => p.def.id === pid); if (!r) return;
+    r.dazeUntil = W.time + (DS.ENCOUNTER.daze || 9);
+  };
+
   /* ---------- 그리기 ---------- */
   function routeTo(ctx, edge, withCurve) {
-    const A = DS.NODE[edge.a], B = DS.NODE[edge.b];
+    const A = DS.NODE[edge.a], Bn = DS.NODE[edge.b];
     ctx.beginPath(); ctx.moveTo(A.x, A.y);
-    if (withCurve && edge.cx != null) ctx.quadraticCurveTo(edge.cx, edge.cy, B.x, B.y); else ctx.lineTo(B.x, B.y);
+    if (withCurve && edge.cx != null) ctx.quadraticCurveTo(edge.cx, edge.cy, Bn.x, Bn.y); else ctx.lineTo(Bn.x, Bn.y);
   }
+  function patrolZonePath(ctx, r) {
+    const d = r.def, e = r.edge; if (!e || e.cx == null) return false;
+    const lo = d.lo == null ? 0.2 : d.lo, hi = d.hi == null ? 0.8 : d.hi;
+    ctx.beginPath();
+    for (let i = 0; i <= 14; i++) {
+      const t = lo + (hi - lo) * i / 14;
+      const p = DS.edgePoint(e, t, e.a);
+      if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+    }
+    return true;
+  }
+  function drawPatrolZones(ctx, s, g) {
+    for (const r of W.patrols) {
+      if (!r.edge) continue;
+      if (r.respawnAt && W.time < r.respawnAt) continue;
+      const dazed = r.dazeUntil && W.time < r.dazeUntil;
+      ctx.save();
+      ctx.lineCap = 'round';
+      if (r.edge.cx == null) {
+        // 직선 노선: 부분 선분
+        const A = DS.NODE[r.edge.a], Bn = DS.NODE[r.edge.b];
+        const lo = r.def.lo == null ? 0.2 : r.def.lo, hi = r.def.hi == null ? 0.8 : r.def.hi;
+        ctx.beginPath(); ctx.moveTo(A.x + (Bn.x - A.x) * lo, A.y + (Bn.y - A.y) * lo); ctx.lineTo(A.x + (Bn.x - A.x) * hi, A.y + (Bn.y - A.y) * hi);
+      } else {
+        patrolZonePath(ctx, r);
+      }
+      ctx.globalAlpha = dazed ? 0.25 : 1;
+      ctx.strokeStyle = r.near ? 'rgba(255, 110, 70, .55)' : 'rgba(222, 82, 52, .32)';
+      ctx.lineWidth = (r.near ? 8 : 5.5) / s;
+      ctx.setLineDash([9 / s, 7 / s]); ctx.lineDashOffset = -(W.time * 16) / s;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  function drawPatrolSprite(ctx, src, x, y, h, flip, alpha) {
+    const im = imcache(src);
+    if (!ready(im)) return false;
+    const w = h * (im.naturalWidth / im.naturalHeight);
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.translate(x, y);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(im, -w / 2, -h, w, h);
+    ctx.restore();
+    return true;
+  }
+  function drawPatrol(ctx, r, g) {
+    if (!r.edge) return;
+    if (r.respawnAt && W.time < r.respawnAt) return;
+    const sc = scale();
+    const p = w2s(r.x, r.y);
+    if (p.x < -70 || p.y < -90 || p.x > W.cw + 70 || p.y > W.ch + 70) return;
+    const E = DS.ENCOUNTER;
+    const dazed = r.dazeUntil && W.time < r.dazeUntil;
+    const isBoss = !!r.def.bossId;
+    const R = E.alertR * sc;
+    const near = !!r.near && !dazed;
+    const pulse = (W.time % 1.8) / 1.8;
+    ctx.save();
+    if (dazed) ctx.globalAlpha = 0.42;
+    // 붉은 경계 원
+    ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2);
+    ctx.fillStyle = near ? 'rgba(255, 82, 52, .22)' : (isBoss ? 'rgba(190, 44, 30, .16)' : 'rgba(206, 58, 38, .10)'); ctx.fill();
+    ctx.strokeStyle = near ? 'rgba(255, 132, 92, .98)' : (isBoss ? 'rgba(255, 168, 96, .9)' : 'rgba(236, 104, 72, .78)');
+    ctx.lineWidth = near ? 2.4 : 1.7;
+    ctx.setLineDash([5, 4]); ctx.lineDashOffset = -(W.time * 14); ctx.stroke(); ctx.setLineDash([]);
+    if (near || isBoss) {
+      ctx.strokeStyle = (isBoss ? 'rgba(255, 196, 110,' : 'rgba(255, 150, 110,') + ((isBoss ? 0.55 : 0.8) - pulse * 0.55) + ')';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, R + 4 + pulse * 10, 0, Math.PI * 2); ctx.stroke();
+    }
+    // 무리 스프라이트 (뒤쪽 쫄병 → 앞쪽 대장)
+    const H = R * 2.8 * (isBoss ? 1.3 : 1);
+    const src = patrolSrc(r.def);
+    const flip = r.dir < 0;
+    const cnt = sc < 0.8 ? 1 : Math.min(3, r.def.count || 3);
+    const wob = Math.sin(W.time * 3 + r.def.lv) * 1.6;
+    // 발밑 그림자
+    ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + H * 0.06, H * 0.30, H * 0.10, 0, 0, 7); ctx.fill();
+    for (let i = cnt - 1; i >= 1; i--) {
+      const side = (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      const fx2 = p.x + side * H * 0.30, fy2 = p.y - Math.abs(side) * H * 0.05 + wob * 0.5;
+      ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(fx2, fy2 + H * 0.04, H * 0.19, H * 0.06, 0, 0, 7); ctx.fill();
+      drawPatrolSprite(ctx, src, fx2, fy2, H * 0.62, flip, 0.92);
+    }
+    drawPatrolSprite(ctx, src, p.x, p.y - wob, H, flip, 1);
+    // 이름 · 레벨 배지 (축소 시에는 Lv 배지로 간결하게)
+    const compact = sc < 0.9 && !isBoss && !near;
+    const label = compact ? 'Lv.' + r.def.lv : ((isBoss ? '보스 Lv.' + r.def.lv + ' ' : 'Lv.' + r.def.lv + ' ') + r.def.name);
+    ctx.font = 'bold 11px "Noto Sans KR", system-ui, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width + 18, bh = 18;
+    const lx = p.x - tw / 2, ly = p.y - H - bh - 5;
+    ctx.beginPath(); roundRect(ctx, lx, ly, tw, bh, 7);
+    ctx.fillStyle = isBoss ? 'rgba(52, 16, 12, .92)' : 'rgba(28, 12, 10, .88)'; ctx.fill();
+    ctx.strokeStyle = isBoss ? '#ffbf6e' : (near ? '#ff9a78' : 'rgba(240, 120, 92, .55)'); ctx.lineWidth = isBoss ? 1.6 : 1; ctx.stroke();
+    // 붉은 점
+    ctx.beginPath(); ctx.arc(lx + 8, ly + bh / 2, 2.6, 0, 7); ctx.fillStyle = dazed ? '#8fa3a0' : '#ff6a4a'; ctx.fill();
+    ctx.fillStyle = dazed ? '#c4cfcb' : (isBoss ? '#ffe1ad' : '#ffd9cc');
+    ctx.fillText(label, lx + 14, ly + bh / 2 + 0.5);
+    // 경고 표시
+    if (!dazed && (near || r.def.bossId)) {
+      const wy = ly - 11 - pulse * 3;
+      ctx.beginPath(); ctx.arc(p.x, wy, 8.5, 0, 7); ctx.fillStyle = '#d8402a'; ctx.fill();
+      ctx.strokeStyle = '#ffe0b8'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = '#fff3d8'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('!', p.x, wy + 0.5);
+    }
+    if (dazed) {
+      ctx.fillStyle = '#cfe0dc'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText('zZ', p.x + R * 0.55, p.y - H - 10);
+    }
+    ctx.restore();
+  }
+
   function drawTravelMarker(ctx, g) {
     const pos = W.heroPos(); if (!pos) return;
     const p = w2s(pos.x, pos.y);
+    const sc = scale();
+    const sea = pos.mode === 'sea';
     // 진행 방향
     let dir = { x: 1, y: 0 };
     if (g.travel) {
       const tr = g.travel, st = tr.steps[tr.idx], edge = DS.EDGES[st.edgeIdx];
-      const a = DS.edgePoint(edge, DS.clamp(tr.t / st.dur - 0.04, 0, 1), st.from);
+      const a = DS.edgePoint(edge, DS.clamp(tr.t / st.dur - 0.05, 0, 1), st.from);
       const pa = w2s(a.x, a.y); dir = { x: p.x - pa.x, y: p.y - pa.y };
       const d = Math.hypot(dir.x, dir.y); if (d > 0.01) { dir.x /= d; dir.y /= d; } else dir = { x: 1, y: 0 };
     }
-    const bob = Math.sin(W.time * 5) * (pos.mode === 'sea' ? 1.6 : 0.8);
+    const bob = Math.sin(W.time * 5) * (sea ? 1.8 : 0.9);
+    // 이동 자국(물결/먼지)
     ctx.save();
-    ctx.translate(p.x, p.y + bob);
-    const flip = dir.x < -0.15 ? -1 : 1;
-    if (pos.mode === 'sea') {
-      // 물결 자국
-      ctx.strokeStyle = 'rgba(210,240,250,.65)'; ctx.lineWidth = 1.6;
-      for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.ellipse(-dir.x * 16 * i, -dir.y * 12 * i + 6, 12 - i * 2.5, 4 - i * 0.8, 0, 0, Math.PI * 2); ctx.stroke(); }
-      ctx.scale(flip * 1.05, 1.05);
-      // 돛
-      ctx.fillStyle = '#f4e2b8'; ctx.beginPath(); ctx.moveTo(0, -24); ctx.quadraticCurveTo(15, -12, 4, 1); ctx.lineTo(0, 1); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#8d6a3c'; ctx.lineWidth = 1.5; ctx.stroke();
-      // 작은 돛
-      ctx.fillStyle = '#e6c987'; ctx.beginPath(); ctx.moveTo(-2, -18); ctx.quadraticCurveTo(-11, -9, -3, 0); ctx.lineTo(-2, 0); ctx.closePath(); ctx.fill();
-      // 돛대와 깃발
-      ctx.strokeStyle = '#5a3f24'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -25); ctx.lineTo(0, 6); ctx.stroke();
-      ctx.fillStyle = '#c85843'; ctx.beginPath(); ctx.moveTo(0, -25); ctx.lineTo(9, -21); ctx.lineTo(0, -17); ctx.closePath(); ctx.fill();
-      // 판옥선 선체
-      ctx.fillStyle = '#6b3f24'; ctx.beginPath(); ctx.moveTo(-19, 2); ctx.quadraticCurveTo(0, 12, 19, 2); ctx.lineTo(15, 9); ctx.quadraticCurveTo(0, 15, -15, 9); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#2d1a0e'; ctx.lineWidth = 1.4; ctx.stroke();
-      // 방패 문양
-      ctx.fillStyle = '#d9b45c'; for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(i * 5, 4, 1.6, 0, 7); ctx.fill(); }
+    if (sea) {
+      ctx.strokeStyle = 'rgba(214,242,250,.62)'; ctx.lineWidth = 1.8;
+      for (let i = 1; i <= 3; i++) {
+        ctx.beginPath(); ctx.ellipse(p.x - dir.x * 14 * i, p.y - dir.y * 10 * i + 5, 13 - i * 2.6, 4.2 - i * 0.8, 0, 0, 7); ctx.stroke();
+      }
     } else {
-      // 먼지
-      ctx.fillStyle = 'rgba(230,205,155,.35)';
-      for (let i = 1; i <= 2; i++) { ctx.beginPath(); ctx.arc(-dir.x * 14 * i, 8, 4 - i, 0, 7); ctx.fill(); }
-      ctx.scale(flip, 1);
-      // 마차 바퀴
-      ctx.fillStyle = '#3b2a1a'; ctx.beginPath(); ctx.arc(-6, 7, 5, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(7, 7, 5, 0, 7); ctx.fill();
-      ctx.fillStyle = '#c9a35c'; ctx.beginPath(); ctx.arc(-6, 7, 2, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(7, 7, 2, 0, 7); ctx.fill();
-      // 짐수레 덮개
-      ctx.fillStyle = '#e9d7ac'; ctx.beginPath(); ctx.moveTo(-15, 2); ctx.quadraticCurveTo(-14, -14, 0, -14); ctx.quadraticCurveTo(14, -14, 15, 2); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#8d6a3c'; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.strokeStyle = 'rgba(141,106,60,.55)'; ctx.lineWidth = 1; for (let x = -9; x <= 9; x += 6) { ctx.beginPath(); ctx.moveTo(x, -12); ctx.lineTo(x, 2); ctx.stroke(); }
-      // 말
-      ctx.fillStyle = '#7a4d2a'; ctx.beginPath(); ctx.ellipse(23, 2, 8, 4.5, 0, 0, 7); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(28, 0); ctx.lineTo(35, -6); ctx.lineTo(37, -3); ctx.lineTo(32, 1); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#5a381e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(26, 5); ctx.lineTo(26, 11); ctx.moveTo(20, 5); ctx.lineTo(20, 11); ctx.stroke();
-      // 멍에
-      ctx.strokeStyle = '#3b2a1a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(14, 4); ctx.lineTo(20, 2); ctx.stroke();
+      const ph = (W.time * 2.2) % 1;
+      for (let i = 0; i < 3; i++) {
+        const k = (ph + i / 3) % 1;
+        ctx.fillStyle = 'rgba(232, 208, 158, ' + (0.42 * (1 - k)) + ')';
+        ctx.beginPath(); ctx.arc(p.x - dir.x * (10 + k * 22), p.y - dir.y * (8 + k * 16) + 6, 3 + k * 4, 0, 7); ctx.fill();
+      }
     }
     ctx.restore();
+    // 이동 아이콘 (마차 / 판옥선)
+    const icon = sea ? W.iconImg.ship : W.iconImg.cart;
+    const H = DS.ENCOUNTER.alertR * sc * 2.1;
+    let drawn = false;
+    if (ready(icon)) {
+      const w = H * (icon.naturalWidth / icon.naturalHeight);
+      const flip = dir.x < -0.25;
+      // 현재 위치 강조 광륜
+      const pulse = (W.time % 1.6) / 1.6;
+      ctx.save(); ctx.strokeStyle = 'rgba(245, 210, 130,' + (0.85 - pulse * 0.7) + ')'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(p.x, p.y + 2, H * 0.36 + pulse * 9, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,.30)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + H * 0.06, H * 0.34, H * 0.11, 0, 0, 7); ctx.fill();
+      const gl = ctx.createRadialGradient(p.x, p.y - H * 0.35, 2, p.x, p.y - H * 0.35, H * 0.85);
+      gl.addColorStop(0, 'rgba(255, 228, 156, .34)'); gl.addColorStop(1, 'rgba(255, 228, 156, 0)');
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(p.x, p.y - H * 0.35, H * 0.85, 0, 7); ctx.fill();
+      ctx.translate(p.x, p.y + bob * 0.5 + 3);
+      if (flip) ctx.scale(-1, 1);
+      ctx.drawImage(icon, -w / 2, -H, w, H);
+      ctx.restore();
+      drawn = true;
+    }
+    if (!drawn) {
+      // 아이콘 로딩 전 간단 표식
+      ctx.save(); ctx.fillStyle = '#f1d79a'; ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, 7); ctx.fill(); ctx.restore();
+    }
   }
-  function drawShipIcon(ctx, x, y, s) { }
   function drawNode(ctx, n, g) {
     const p = w2s(n.x, n.y);
     if (p.x < -40 || p.y < -40 || p.x > W.cw + 40 || p.y > W.ch + 40) return;
@@ -340,8 +636,7 @@
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const tw = ctx.measureText(n.name).width + 14, th = 19;
     const lx = p.x - tw / 2, ly = p.y + r + 6;
-    const rr = 6;
-    ctx.beginPath(); roundRect(ctx, lx, ly, tw, th, rr);
+    ctx.beginPath(); roundRect(ctx, lx, ly, tw, th, 6);
     ctx.fillStyle = isSel ? '#f1cf86' : 'rgba(12, 24, 26, .84)'; ctx.fill();
     ctx.strokeStyle = isSel ? '#fff1c9' : 'rgba(243, 217, 152, .35)'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = isSel ? '#2a1f0e' : '#f6ead0';
@@ -389,6 +684,8 @@
       }
     }
     ctx.setLineDash([]);
+    // 적군 순찰 위험 구간 표시
+    drawPatrolZones(ctx, s, g);
     // 선택 경로 강조
     const destSel = W.selected;
     if (destSel && destSel !== g.node && !g.travel) {
@@ -398,13 +695,11 @@
         ctx.strokeStyle = 'rgba(255, 205, 96, .95)'; ctx.lineWidth = 6 / s; ctx.lineCap = 'round';
         ctx.setLineDash([12 / s, 9 / s]); ctx.lineDashOffset = -(W.time * 34) / s;
         for (const st of edges) {
-          const e = st.edge, A = DS.NODE[e.a], B = DS.NODE[e.b];
-          const p0 = st.from === e.a ? A : B, p2 = st.from === e.a ? B : A;
+          const e = st.edge, A = DS.NODE[e.a], Bn = DS.NODE[e.b];
+          const p0 = st.from === e.a ? A : Bn, p2 = st.from === e.a ? Bn : A;
           ctx.beginPath(); ctx.moveTo(p0.x, p0.y);
-          if (e.cx != null) {
-            const cpx = e.cx, cpy = e.cy;
-            ctx.quadraticCurveTo(cpx, cpy, p2.x, p2.y);
-          } else ctx.lineTo(p2.x, p2.y);
+          if (e.cx != null) ctx.quadraticCurveTo(e.cx, e.cy, p2.x, p2.y);
+          else ctx.lineTo(p2.x, p2.y);
           ctx.stroke();
         }
         ctx.restore();
@@ -416,16 +711,16 @@
       ctx.strokeStyle = 'rgba(255, 214, 120, .95)'; ctx.lineWidth = 5 / s; ctx.lineCap = 'round';
       for (let i = 0; i < g.travel.idx; i++) {
         const st = g.travel.steps[i], e = DS.EDGES[st.edgeIdx];
-        const A = DS.NODE[e.a], B = DS.NODE[e.b]; const p0 = st.from === e.a ? A : B, p2 = st.from === e.a ? B : A;
+        const A = DS.NODE[e.a], Bn = DS.NODE[e.b]; const p0 = st.from === e.a ? A : Bn, p2 = st.from === e.a ? Bn : A;
         ctx.beginPath(); ctx.moveTo(p0.x, p0.y); if (e.cx != null) ctx.quadraticCurveTo(e.cx, e.cy, p2.x, p2.y); else ctx.lineTo(p2.x, p2.y); ctx.stroke();
       }
       ctx.restore();
     }
     ctx.restore();
 
-    // --- 화면 좌표계: 거점 ---
+    // --- 화면 좌표계: 적군 순찰대 → 거점 → 이동 마커 ---
+    for (const r of W.patrols) drawPatrol(ctx, r, g);
     for (const n of DS.NODES) drawNode(ctx, n, g);
-    // 이동 마커(배/마차) 또는 현재 위치 표식
     drawTravelMarker(ctx, g);
   };
 

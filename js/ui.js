@@ -133,6 +133,18 @@
     const boss = DS.NODE_BOSS[sel.id]; const cleared = !!g.bossClears[boss.id];
     html += '<div class="card" style="display:flex;gap:9px;align-items:center;padding:7px"><img src="' + boss.portrait + '" alt="" style="width:54px;height:54px;border-radius:10px;object-fit:cover;border:1px solid ' + (cleared ? '#5cae90' : '#c85843') + ';flex:none"><div class="small" style="line-height:1.4"><b class="goldtxt">' + esc(boss.title) + ' · ' + esc(boss.name) + '</b> <span class="muted">Lv.' + boss.lv + '</span><br><span class="muted">' + boss.patterns.map(p => p.name).join(' / ') + '</span></div></div>';
     html += nodeFacChips(sel);
+    // 주변 적군 순찰대 정보
+    const nearP = DS.PATROLS.filter(p => p.a === selId || p.b === selId);
+    if (nearP.length) {
+      html += '<div class="h3">주변 적군 순찰</div><div class="card small" style="padding:6px 8px">' + nearP.map(p => {
+        const other = p.a === selId ? p.b : p.a;
+        const rt = DS.world.patrols ? DS.world.patrols.find(r => r.def.id === p.id) : null;
+        const gone = rt && rt.respawnAt && DS.world.time < rt.respawnAt;
+        const dazed = rt && rt.dazeUntil && DS.world.time < rt.dazeUntil;
+        const col = dazed ? 'jadetxt' : (p.bossId ? 'redtxt' : 'goldtxt');
+        return '<div class="row between" style="gap:6px;margin-bottom:2px"><span><b class="' + col + '">' + esc(p.name) + '</b> <span class="muted">Lv.' + p.lv + (p.bossId ? ' · 보스' : '') + '</span></span><span class="tiny muted">' + esc(DS.NODE[other].name) + ' 방면' + (gone ? ' · 퇴치됨' : dazed ? ' · 혼란' : ' · 순찰 중') + '</span></div>';
+      }).join('') + '<div class="tiny muted" style="margin-top:2px">경로 위 붉은 경계 원에 닿으면 조우합니다. 보스 순찰대는 도주 확률이 매우 낮습니다.</div></div>';
+    }
 
     // 경로 정보 & 출발
     if (!g.travel) {
@@ -523,17 +535,23 @@
   DS.ui.showBattleResult = function (res) {
     const out = DS.battle.lastGrant || { exp: 0, gold: 0, items: [], mats: [], goods: [], levelUps: [], text: [] };
     const g = DS.g;
-    const node = DS.NODE[res.nodeId];
+    const enc = res.encounter || null;
+    const node = DS.NODE[res.nodeId] || DS.NODE[g.node];
+    const b = res.bossId ? DS.BOSS[res.bossId] : null;
     let title = '', html = '', cls = 'alt';
     if (res.retreat) {
       title = '퇴각'; html = '<div class="small">' + out.text.join('<br>') + '</div>';
     } else if (!res.win) {
       title = '패배…'; cls = 'red';
-      html = '<div class="small">' + out.text.join('<br>') + '</div><div class="tiny muted" style="margin-top:6px">부대는 체력을 50% 회복해 ' + esc(node.name) + '으로 돌아왔습니다. 여관에서 회복하고 장비·용병을 정비하세요.</div>';
+      html = '<div class="small">' + out.text.join('<br>') + '</div><div class="tiny muted" style="margin-top:6px">부대는 체력을 50% 회복해 ' + esc(DS.NODE[g.node].name) + '으로 돌아왔습니다. 여관에서 회복하고 장비·용병을 정비하세요.</div>';
     } else {
-      const b = res.kind === 'boss' ? DS.BOSS[res.bossId] : null;
-      title = b ? '토벌 성공 — ' + b.title + ' ' + b.name : '승리!'; cls = 'jade';
-      html = '<div class="row" style="gap:6px;margin-bottom:6px">' + (b && out.firstClear ? '<span class="chip on">첫 토벌 배지 ✓</span>' : '') + (b ? '<span class="chip">' + DS.REGIONS[node.region].name + ' · ' + esc(node.name) + '</span>' : '<span class="chip">' + esc(node.name) + ' 사냥터</span>') + '<span class="chip">' + res.timeSec + '초</span></div>';
+      title = b ? '토벌 성공 — ' + b.title + ' ' + b.name : (enc ? '조우 승리 — ' + esc(enc.name) : '승리!'); cls = 'jade';
+      const region = DS.REGIONS[enc ? enc.region : node.region] || DS.REGIONS.joseon;
+      const chip = b
+        ? '<span class="chip">' + region.name + ' · ' + esc(DS.NODE[b.node] ? DS.NODE[b.node].name : node.name) + '</span>'
+        : (enc ? '<span class="chip">' + region.name + (enc.mode === 'sea' ? ' 해로' : ' 육로') + ' 조우</span><span class="chip">Lv.' + enc.lv + '</span>'
+               : '<span class="chip">' + esc(node.name) + ' 사냥터</span>');
+      html = '<div class="row" style="gap:6px;margin-bottom:6px">' + (b && out.firstClear ? '<span class="chip on">첫 토벌 배지 ✓</span>' : '') + chip + '<span class="chip">' + res.timeSec + '초</span></div>';
       html += '<div class="card small" style="line-height:1.7"><b class="goldtxt">획득</b><br>은전 +' + DS.fmt(out.gold) + ' · 경험치 +' + DS.fmt(out.exp) + (out.fame ? ' · 명성 +' + out.fame : '') + '</div>';
       if (out.levelUps && out.levelUps.length) html += '<div class="card gold small"><b class="goldtxt">레벨 상승!</b> ' + out.levelUps.map(esc).join(' · ') + '</div>';
       if (out.items && out.items.length) html += '<div class="card small"><b class="goldtxt">장비 획득</b><br>' + out.items.map(id => { const d = DS.EQUIP[id]; return esc(d.name) + ' <span class="muted">(' + fmtStats(d.stats) + ')</span>'; }).join('<br>') + '<div class="tiny muted" style="margin-top:3px">[장비] 메뉴에서 장착하세요.</div></div>';
@@ -543,7 +561,97 @@
       if (b) html += '<div class="tiny muted" style="margin-top:5px">도감 · 보스 기록에 "' + esc(b.name) + '"을(를) 새겼습니다.' + (out.firstClear ? '' : ' (재도전 보상은 줄어듭니다)') + '</div>';
       if (out.ending) { title = '천하의 바다를 열다 — 남해의 해신 격파!'; html = '<div class="card gold small" style="margin-bottom:6px">조선·일본·중국 17개 거점을 잇는 거대한 상단이 되었습니다. 광주의 남해용왕을 꺾고, 이제 동방의 모든 항구가 당신의 이름을 부릅니다.</div>' + html; }
     }
-    DS.ui.dialog({ title, html, buttons: [{ label: res.win ? '마을로 돌아가기' : '마을로 돌아가기', act: 'battle-return', cls: cls === 'alt' ? 'alt' : cls }] });
+    let btns;
+    if (enc && res.retreat) btns = [{ label: '지도로 돌아가기', act: 'enc-retreat-return', cls: 'alt' }];
+    else if (enc && res.win) btns = [{ label: '이동 재개', act: 'enc-resume', cls: 'jade' }];
+    else btns = [{ label: '마을로 돌아가기', act: 'battle-return', cls: cls === 'alt' ? 'alt' : cls }];
+    DS.ui.dialog({ title, html, buttons: btns });
+    DS.ui.saveAuto();
+  };
+
+  /* ---------- 실시간 조우 (월드맵 → 전투 전환) ---------- */
+  let encTimer1 = 0, encReadyTimer = 0;
+  DS.ui.fleeChance = function (enc) {
+    if (!enc) return 0;
+    if (enc.bossId) return DS.ENCOUNTER.bossFlee || 0.15;
+    const g = DS.g; const lv = g ? g.hero.lv : 1;
+    let c = 0.62 + (lv - enc.lv) * 0.035;
+    if (enc.elite) c -= 0.12;
+    return DS.clamp(c, 0.2, 0.92);
+  };
+  DS.ui.showEncounter = function (enc) {
+    const box = $('encounterFx'); if (!box || !enc) return;
+    const region = DS.REGIONS[enc.region] || DS.REGIONS.joseon;
+    const boss = enc.bossId ? DS.BOSS[enc.bossId] : null;
+    $('encName').textContent = boss ? boss.title + ' ' + boss.name : enc.name;
+    $('encLv').textContent = 'Lv.' + enc.lv;
+    $('encSub').textContent = (boss ? '보스 순찰대 · ' : '') + region.name + (enc.mode === 'sea' ? ' 해로' : ' 육로') + ' · ' + DS.NODE[enc.from].name + ' → ' + DS.NODE[enc.to].name + (enc.count ? ' · 무리 ' + enc.count + '명' : '');
+    const fr = DS.ui.fleeChance(enc);
+    const fleeBtn = $('encFlee'), odds = $('encFleeOdds');
+    if (enc.bossId) { if (odds) odds.textContent = '보스 · 성공 확률 ' + Math.round(fr * 100) + '%'; if (fleeBtn) fleeBtn.classList.add('locked'); }
+    else { if (odds) odds.textContent = '성공 확률 ' + Math.round(fr * 100) + '%'; if (fleeBtn) fleeBtn.classList.remove('locked'); }
+    clearTimeout(encTimer1); clearTimeout(encReadyTimer);
+    box.classList.remove('hidden', 'play', 'ready');
+    void box.offsetWidth; // 애니메이션 재시작
+    box.classList.add('show', 'play');
+    const wrap = document.querySelector('.world-map-wrap'); if (wrap) wrap.classList.add('encountering');
+    encTimer1 = setTimeout(function () {
+      if (!DS.g || DS.g.encounter !== enc) return;
+      box.classList.add('ready');
+      enc.state = 'choose';
+    }, 780);
+    DS.ui.updateTopbar && DS.ui.updateTopbar();
+  };
+  DS.ui.hideEncounter = function () {
+    clearTimeout(encTimer1); clearTimeout(encReadyTimer);
+    const box = $('encounterFx'); if (box) { box.classList.add('hidden'); box.classList.remove('show', 'play', 'ready'); }
+    const wrap = document.querySelector('.world-map-wrap'); if (wrap) wrap.classList.remove('encountering');
+  };
+  DS.acts['enc-fight'] = function () {
+    const g = DS.g; if (!g || !g.encounter) return;
+    const enc = g.encounter;
+    if (enc.state === 'intro') return;
+    enc.state = 'battle';
+    DS.ui.hideEncounter();
+    const r = DS.battle.start({ kind: 'encounter', nodeId: enc.nodeId, encounter: enc });
+    if (!r.ok) { DS.ui.toast(r.msg); g.encounter = null; }
+  };
+  DS.acts['enc-flee'] = function () {
+    const g = DS.g; if (!g || !g.encounter) return;
+    const enc = g.encounter;
+    if (enc.state === 'intro') return;
+    const chance = DS.ui.fleeChance(enc);
+    if (chance <= 0) { DS.ui.toast('보스 순찰대의 위세에 길이 막혀 도주할 수 없습니다!', 2200); return; }    if (Math.random() < chance) {
+      DS.ui.hideEncounter();
+      g.encounter = null;
+      g.encounterCd = DS.ENCOUNTER.fleeImmunity;
+      DS.world.dazePatrol(enc.pid);
+      DS.sfx('flee');
+      DS.ui.toast('우회 성공! 적의 눈을 피해 이동을 이어 갑니다.', 2200);
+    } else {
+      DS.sfx('error');
+      DS.ui.toast('도주 실패! 적이 길을 막아섰다!', 1700);
+      enc.state = 'battle';
+      DS.ui.hideEncounter();
+      const r = DS.battle.start({ kind: 'encounter', nodeId: enc.nodeId, encounter: enc });
+      if (!r.ok) { DS.ui.toast(r.msg); g.encounter = null; }
+    }
+  };
+  DS.acts['enc-resume'] = function () {
+    const g = DS.g; if (!g) return;
+    DS.ui.closeDialog();
+    const enc = g.encounter;
+    if (enc && DS.world.onEncounterDefeated) DS.world.onEncounterDefeated(enc.pid);
+    g.encounter = null;
+    g.encounterCd = DS.ENCOUNTER.cooldown;
+    DS.ui.showScreen('world');
+    if (g.travel) DS.ui.toast('이동 재개 — ' + DS.NODE[g.travel.to].name + '으로 이어서 출발합니다.', 2200);
+    DS.ui.saveAuto();
+  };
+  DS.acts['enc-retreat-return'] = function () {
+    DS.ui.closeDialog();
+    DS.ui.showScreen('world');
+    const g = DS.g; if (g) DS.ui.toast('출발지 ' + DS.NODE[g.node].name + '으로 되돌아왔습니다.', 2200);
     DS.ui.saveAuto();
   };
 

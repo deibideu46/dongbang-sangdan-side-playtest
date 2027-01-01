@@ -14,7 +14,11 @@
     const st = tr.steps[tr.idx];
     const route = st ? DS.NODE[st.from].name + ' → ' + DS.NODE[st.to].name : '';
     const txt = '이동 중 · ' + route + ' · 남은 ' + remain.toFixed(1) + '초';
-    if (txt !== bannerKey) { bannerKey = txt; const t = document.getElementById('travelTxt'); if (t) t.textContent = txt; }
+    let danger = '';
+    if (!g.encounter && DS.world.nearbyPatrol) { const np = DS.world.nearbyPatrol(); if (np) danger = ' · ⚠ 적군 근접'; }
+    if (g.encounter) danger = ' · ⚠ 적군 조우!';
+    const full = txt + danger;
+    if (full !== bannerKey) { bannerKey = full; const t = document.getElementById('travelTxt'); if (t) t.textContent = full; }
     el.classList.remove('hidden');
   }
 
