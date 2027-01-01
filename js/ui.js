@@ -274,7 +274,7 @@
       const canBuy = buy * (qtyB || 1) <= g.gold && wNow + gd.weight * (qtyB || 1) <= capNow && own < 99 && qtyB > 0;
       const canSell = own > 0;
       html += '<div class="mrow">' +
-        '<div class="mname">' + gd.name + (own ? ' <span class="own">보유 ' + own + '</span>' : '') + ' <span class="region-pill r-' + gd.region + '" style="font-size:9px;padding:1px 6px">' + DS.REGIONS[gd.region].name + '</span></div>' +
+        '<div class="mname">' + gd.name + ' <span class="own">보유 ' + own + '</span> <span class="region-pill r-' + gd.region + '" style="font-size:9px;padding:1px 6px">' + DS.REGIONS[gd.region].name + '</span></div>' +
         '<div class="mprice">구매 <b>' + DS.fmt(buy) + '</b>전<br>판매 <b>' + DS.fmt(sell) + '</b>전</div>' +
         '<div class="mmeta"><span>기본가 ' + gd.base + '전</span><span>시세 <b class="' + (pct > 5 ? 'trend up' : pct < -5 ? 'trend down' : '') + '">' + (pct > 0 ? '+' : '') + pct + '%</b> ' + trend + '</span><span>무게 ' + gd.weight + '</span><span class="hint">최고가: ' + best.node.name + ' ' + DS.fmt(best.price) + '전</span><span class="muted">최저가: ' + bestBuy.node.name + ' ' + DS.fmt(bestBuy.price) + '전</span></div>' +
         '<div class="mactions"><button class="btn sm" data-act="market-buy" data-a="' + gd.id + '" ' + (canBuy ? '' : 'disabled') + '>매입 ' + (UI.marketQty === 'max' ? '최대' : UI.marketQty + '개') + '</button><button class="btn sm alt" data-act="market-sell" data-a="' + gd.id + '" ' + (canSell ? '' : 'disabled') + '>매도 ' + (UI.marketQty === 'max' ? '최대' : Math.min(UI.marketQty, own) + '개') + '</button></div>' +
