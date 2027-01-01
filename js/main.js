@@ -13,11 +13,8 @@
     const remain = Math.max(0, tr.total - tr.elapsed);
     const st = tr.steps[tr.idx];
     const route = st ? DS.NODE[st.from].name + ' → ' + DS.NODE[st.to].name : '';
-    const key = tr.to + '|' + tr.idx + '|' + remain.toFixed(1);
-    if (key !== bannerKey) {
-      bannerKey = key;
-      el.innerHTML = '<span>이동 중 · ' + route + ' · 남은 ' + remain.toFixed(1) + '초</span><button class="btn sm jade" data-act="travel-skip" style="min-height:28px;padding:2px 9px">즉시 도착</button>';
-    }
+    const txt = '이동 중 · ' + route + ' · 남은 ' + remain.toFixed(1) + '초';
+    if (txt !== bannerKey) { bannerKey = txt; const t = document.getElementById('travelTxt'); if (t) t.textContent = txt; }
     el.classList.remove('hidden');
   }
 

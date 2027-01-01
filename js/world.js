@@ -176,7 +176,7 @@
     g.gold -= info.cost;
     const steps = edges.map(e => {
       const r = DS.routeInfo(e.edge, e.from);
-      return { edgeIdx: e.edge.i, from: e.from, to: e.to, li: r.li, dur: Math.max(0.9, Math.min(2.2, r.li / 150)) };
+      return { edgeIdx: e.edge.i, from: e.from, to: e.to, li: r.li, dur: Math.max(1.3, Math.min(2.6, r.li / 130)) };
     });
     g.travel = { to: destId, steps, idx: 0, t: 0, elapsed: 0, total: steps.reduce((a, s) => a + s.dur, 0) };
     g.stats.travelCount++;
