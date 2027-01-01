@@ -646,10 +646,10 @@
   function approachPoint(u, tgt, rng) {
     const n = (parseInt(String(u.uid).replace(/\D/g, ''), 10) || 0);
     if (u.isBoss) return { x: tgt.x, y: tgt.y };
-    const slot = (n % 7) - 3;
+    const slot = (n % 9) - 4;
     const base = u.side === 'ally' ? Math.PI : 0;
-    const ang = base + slot * 0.52;
-    const r = Math.max(rng * 0.72, 28 * B.uf);
+    const ang = base + slot * 0.42;
+    const r = Math.max(rng * 0.9, 36 * B.uf) * (tgt.isBoss ? 1.55 : 0.8 + (tgt.size || 1) * 0.4);
     return { x: tgt.x + Math.cos(ang) * r, y: tgt.y + Math.sin(ang) * r * 0.8 };
   }
   function moveToward(u, x, y, step) {
