@@ -219,7 +219,7 @@
   }
   function clampAllUnits() {
     if (!B.S) return;
-    for (const u of B.S.units) { u.x = DS.clamp(u.x, 30, FW - 30); u.y = DS.clamp(u.y, B.FH * 0.2, B.FH * 0.86); }
+    for (const u of B.S.units) { u.x = DS.clamp(u.x, 48, FW - 48); u.y = DS.clamp(u.y, B.FH * 0.2, B.FH * 0.86); }
   }
   let uidSeq = 0;
   function allyFromHero(st, hs) {
@@ -338,7 +338,7 @@
     // 넉백
     if (source && source !== target && !target.isBoss) {
       const dx = target.x - source.x, dy = target.y - source.y, d = Math.hypot(dx, dy) || 1;
-      target.x = DS.clamp(target.x + dx / d * 5 * B.uf, 26, FW - 26);
+      target.x = DS.clamp(target.x + dx / d * 5 * B.uf, 48, FW - 48);
       target.y = DS.clamp(target.y + dy / d * 3 * B.uf, B.FH * 0.18, B.FH * 0.88);
     }
     // 콤보
@@ -783,7 +783,7 @@
     const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
     if (d < 0.01 || step <= 0) return;
     const s = Math.min(step, d);
-    u.x = DS.clamp(u.x + dx / d * s, 26, FW - 26);
+    u.x = DS.clamp(u.x + dx / d * s, 48, FW - 48);
     u.y = DS.clamp(u.y + dy / d * s, B.FH * 0.18, B.FH * 0.88);
   }
 
@@ -857,7 +857,7 @@
     units.forEach((u, i) => {
       const c = i % cols, r = Math.floor(i / cols);
       const ox = (c - (cols - 1) / 2) * 44 * f, oy = (r - Math.floor((units.length - 1) / cols) / 2) * 44 * f;
-      u.tx = DS.clamp(px + ox, 26, FW - 26); u.ty = DS.clamp(py + oy, B.FH * 0.18, B.FH * 0.88);
+      u.tx = DS.clamp(px + ox, 48, FW - 48); u.ty = DS.clamp(py + oy, B.FH * 0.18, B.FH * 0.88);
       u.order = 'move'; u.target = null; u.queuedSkill = null;
     });
     fx({ type: 'ring', x: DS.clamp(px, 20, FW - 20), y: DS.clamp(py, 20, B.FH - 20), r: 20 * f, color: '#ffe6a1', dur: 0.4 });
@@ -876,7 +876,7 @@
       const ring = 52 * f + Math.floor(i / 6) * 30 * f;
       const a = (i / Math.max(1, Math.min(n, 6))) * Math.PI * 2;
       const ox = i === 0 ? 0 : Math.cos(a) * ring, oy = i === 0 ? 0 : Math.sin(a) * ring * 0.65;
-      u.tx = DS.clamp(hero.x + ox, 26, FW - 26); u.ty = DS.clamp(hero.y + oy, B.FH * 0.18, B.FH * 0.88);
+      u.tx = DS.clamp(hero.x + ox, 48, FW - 48); u.ty = DS.clamp(hero.y + oy, B.FH * 0.18, B.FH * 0.88);
       u.order = 'move'; u.target = null;
     });
     addMsg('집결! 선택한 부대가 주인공 곁으로 모입니다.');
@@ -969,17 +969,18 @@
       const rt = focus ? (focus.refType === 'hero' ? '주인공' : (ROLE_KR[focus.cls] || '용병')) : '주인공';
       if (roleEl) roleEl.textContent = rt;
     }
-    // 스킬 버튼
+    // 스킬 버튼 (버튼 구성이 바뀔 때만 DOM 재생성, 쿨다운 숫자는 텍스트만 갱신 → 터치 안정)
     const skDiv = $('bbSkills');
-    const key = sel.length ? sel[0].uid : '';
     let html = '';
+    let sig = 'none';
     if (sel.length) {
       const u = sel[0];
+      sig = u.uid + '|' + u.skills.join(',') + '|' + sel.slice(1).map(o => o.skills.join('-')).join(';');
       let n = 0;
       for (const sid of u.skills) {
         n++;
-        const sk = DS.SKILLS[sid]; const cd = u.skillCds[sid] || 0; const noMp = u.mp < sk.mp;
-        html += '<button data-act="b-skill" data-a="' + sid + '" class="' + (cd > 0 || noMp ? 'cd' : '') + '"><span class="sk-key">' + n + '</span>' + sk.name + '<small>MP ' + sk.mp + (cd > 0 ? ' · ' + cd.toFixed(1) + '초' : ' · 준비') + '</small></button>';
+        const sk = DS.SKILLS[sid];
+        html += '<button data-act="b-skill" data-a="' + sid + '"><span class="sk-key">' + n + '</span>' + sk.name + '<small>MP ' + sk.mp + ' · 준비</small></button>';
       }
       if (sel.length > 1) {
         const others = sel.slice(1);
@@ -989,7 +990,22 @@
     } else {
       html = '<button data-act="b-select-all">전체 선택으로 스킬 사용</button>';
     }
-    if (skDiv.getAttribute('data-key') !== html) { skDiv.innerHTML = html; skDiv.setAttribute('data-key', html); }
+    if (skDiv.getAttribute('data-sig') !== sig) { skDiv.innerHTML = html; skDiv.setAttribute('data-sig', sig); }
+    if (sel.length) {
+      const u = sel[0];
+      const btns = skDiv.querySelectorAll('button[data-a]');
+      for (const btn of btns) {
+        const sid = btn.getAttribute('data-a'); const sk = DS.SKILLS[sid]; if (!sk) continue;
+        let owner = u.skills.includes(sid) ? u : null;
+        if (!owner) for (let i = 1; i < sel.length; i++) if (sel[i].skills.includes(sid)) { owner = sel[i]; break; }
+        if (!owner) continue;
+        const cd = owner.skillCds[sid] || 0, noMp = owner.mp < sk.mp;
+        const small = btn.querySelector('small');
+        const want = u.skills.includes(sid) ? ('MP ' + sk.mp + (cd > 0 ? ' · ' + cd.toFixed(1) + '초' : ' · 준비')) : ('다른 선택 유닛' + (cd > 0 ? ' · ' + cd.toFixed(1) + '초' : ' · 준비'));
+        if (small && small.textContent !== want) small.textContent = want;
+        btn.classList.toggle('cd', cd > 0 || noMp);
+      }
+    }
   }
   B.updateHud = function () { updateHud(true); };
 
