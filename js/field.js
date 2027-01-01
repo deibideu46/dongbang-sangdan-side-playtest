@@ -8,7 +8,7 @@
   const DS = window.DS;
   const FW = 2800, FH = 1900;
   const F = DS.field = {
-    canvas: null, ctx: null, cw: 0, ch: 0, dpr: 1, zoom: 1, base: 1,
+    canvas: null, ctx: null, cw: 0, ch: 0, dpr: 1, zoom: 1, base: 1, fitZoom: 1,
     nodeId: null, layout: null, terrain: null, thumb: null,
     cam: { x: 760, y: 700 },
     player: { x: 760, y: 720, tx: 760, ty: 720, vx: 0, vy: 0, dir: 1, moving: false, bob: 0 },
@@ -17,7 +17,11 @@
     packs: [], bosss: null, boss: null, portal: null, buildings: [],
     minimapOn: true, activePack: null, autoGuard: null, encCd: 0, bossCool: 0,
     particles: [], spr: {}, _layoutCache: {},
-    lastEnterAt: 0, drawerFac: null
+    lastEnterAt: 0, drawerFac: null,
+    // v6: 한 화면 맞춤 뷰(town/full/zoom) · 드래그/탭 분리
+    view: 'town', viewModes: ['town', 'full', 'zoom'], zoomMul: 1, freeCam: false,
+    drag: null, suppressTapUntil: 0,
+    stats: { taps: 0, drags: 0, suppressed: 0, opens: 0, moves: 0, boss: 0, portal: 0, panPx: 0 }
   };
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -429,6 +433,11 @@
   F.init = function (canvas) {
     F.canvas = canvas; F.ctx = canvas.getContext('2d');
     canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', function (e) { endDrag(e, false); });
+    canvas.addEventListener('pointercancel', function (e) { endDrag(e, true); });
+    canvas.addEventListener('lostpointercapture', function (e) { if (F.drag && F.drag.id === e.pointerId) endDrag(e, true); });
+    window.addEventListener('blur', function () { if (F.drag) { F.drag = null; F.suppressTapUntil = performance.now() + 180; } });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', function () { if (visible()) F.resize(); });
@@ -451,6 +460,7 @@
   F.ensure = function (nodeId) {
     if (F.nodeId === nodeId && F.terrain) return;
     F.nodeId = nodeId;
+    F._layoutCache = F._layoutCache || {};
     const lay = layoutFor(nodeId);
     F.layout = lay;
     F.terrain = paintTerrain(lay);
@@ -484,6 +494,8 @@
     F.lastEnterAt = performance.now();
     if (opts && opts.atSpawn) { F.player.x = F.layout.spawn.x; F.player.y = F.layout.spawn.y; F.player.tx = F.player.x; F.player.ty = F.player.y; F.cam.x = F.player.x; F.cam.y = F.player.y; }
     F.resize();
+    // v6: 기본 진입은 '마을 한눈에'(10시설+출구가 한 화면) — 마을 밖(전투 복귀 등)이면 '확대' 걷기 시점
+    F.setView(pointInTown(F.player.x, F.player.y) ? 'town' : 'zoom');
     F.savePos();
   };
   F.savePos = function () { const g = DS.g; if (!g || !F.nodeId) return; g.fieldPos = { node: F.nodeId, x: Math.round(F.player.x), y: Math.round(F.player.y) }; };
@@ -495,15 +507,95 @@
     if (cw <= 0 || ch <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     F.cw = cw; F.ch = ch; F.dpr = dpr;
+    F._ins = null;
     F.canvas.width = Math.round(cw * dpr); F.canvas.height = Math.round(ch * dpr);
-    F.zoom = clamp(cw / 1600, 0.76, 1.0);
-    clampCam();
+    applyView();
   };
-  function clampCam() {
-    const hw = F.cw / (2 * F.zoom), hh = F.ch / (2 * F.zoom);
-    F.cam.x = hw * 2 >= FW ? FW / 2 : clamp(F.cam.x, hw, FW - hw);
-    F.cam.y = hh * 2 >= FH ? FH / 2 : clamp(F.cam.y, hh, FH - hh);
+
+  /* ---------------- v6: 한 화면 Fit 뷰 (town / full / zoom) ---------------- */
+  function townBox() {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    const add = (x, y) => { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; };
+    for (const b of ROLE_FAC) {
+      add(b.x - b.w * 0.62, b.y - b.h * 1.06);
+      add(b.x + b.w * 0.62, b.y + 20);
+    }
+    const p = F.portal || { x: 150, y: 660, w: 132, h: 176 };
+    add(p.x - p.w / 2 - 16, p.y - p.h * 0.94 - 34);
+    add(p.x + p.w / 2 + 16, p.y + 20);
+    return { x0: x0 - 18, y0: y0 - 16, x1: x1 + 18, y1: y1 + 22 };
   }
+  function pointInTown(x, y) {
+    const b = townBox();
+    const m = 70;
+    return x >= b.x0 - m && x <= b.x1 + m && y >= b.y0 - m && y <= b.y1 + m;
+  }
+  function contentRect() {
+    if (F.view === 'town') return townBox();
+    return { x0: 0, y0: 0, x1: FW, y1: FH };
+  }
+  function safeInsets() {
+    if (F._ins) return F._ins;
+    const ins = { top: 8, right: 8, bottom: 8, left: 8 };
+    if (F.canvas) {
+      try {
+        const cr = F.canvas.getBoundingClientRect();
+        const topEl = document.querySelector('#scr-field .field-top');
+        if (topEl) {
+          const r = topEl.getBoundingClientRect();
+          if (r.height > 0) ins.top = Math.max(8, Math.round(r.bottom - cr.top) + 6);
+        }
+      } catch (e) { }
+    }
+    F._ins = ins;
+    return ins;
+  }
+  function clampCam() {
+    if (!F.cw || !F.ch) return;
+    const z = F.zoom, hw = F.cw / (2 * z), hh = F.ch / (2 * z);
+    const rect = contentRect(), ins = safeInsets();
+    // 안전 영역(상단 컨트롤·소지도 아래) 안에 내용이 들어오는 카메라 범위
+    const loX = rect.x1 - hw + ins.right / z, hiX = rect.x0 + hw - ins.left / z;
+    if (loX <= hiX) F.cam.x = clamp(F.cam.x, loX, hiX);
+    else { const a = rect.x0 + hw, b = rect.x1 - hw; F.cam.x = a <= b ? clamp(F.cam.x, a, b) : (rect.x0 + rect.x1) / 2; }
+    const loY = rect.y1 - hh + ins.bottom / z, hiY = rect.y0 + hh - ins.top / z;
+    if (loY <= hiY) F.cam.y = clamp(F.cam.y, loY, hiY);
+    else { const a = rect.y0 + hh, b = rect.y1 - hh; F.cam.y = a <= b ? clamp(F.cam.y, a, b) : (rect.y0 + rect.y1) / 2; }
+  }
+  function fitZoomFor(view) {
+    const ins = safeInsets();
+    const availW = Math.max(120, F.cw - ins.left - ins.right), availH = Math.max(120, F.ch - ins.top - ins.bottom);
+    if (view === 'full') return Math.min(availW / FW, availH / FH);
+    if (view === 'zoom') return clamp(F.cw / 1450, 0.78, 1.25);
+    const b = townBox();
+    return Math.min(availW / (b.x1 - b.x0), availH / (b.y1 - b.y0));
+  }
+  function applyView() {
+    if (!F.cw || !F.ch) return;
+    F.fitZoom = Math.max(0.05, fitZoomFor(F.view));
+    F.zoom = clamp(F.fitZoom * (F.zoomMul || 1), 0.05, 2.6);
+    if (F.view === 'zoom') { F.cam.x = F.player.x; F.cam.y = F.player.y + 24; }
+    else {
+      const b = contentRect();
+      F.cam.x = (b.x0 + b.x1) / 2; F.cam.y = (b.y0 + b.y1) / 2;
+    }
+    clampCam();
+  }
+  F.setView = function (mode) {
+    if (!F.viewModes.includes(mode)) mode = 'town';
+    F.view = mode; F.zoomMul = 1; F.freeCam = false;
+    applyView();
+    if (DS.ui && DS.ui.onFieldView) DS.ui.onFieldView();
+  };
+  F.zoomBy = function (f) {
+    const cx = F.cam.x, cy = F.cam.y;
+    F.zoomMul = clamp((F.zoomMul || 1) * f, 0.85, 4.2);
+    F.zoom = clamp(F.fitZoom * F.zoomMul, 0.05, 2.6);
+    F.cam.x = cx; F.cam.y = cy;
+    if (F.view === 'zoom' && F.zoomMul === 1) { F.cam.x = F.player.x; F.cam.y = F.player.y + 24; }
+    clampCam();
+    if (DS.ui && DS.ui.onFieldView) DS.ui.onFieldView();
+  };
   function s2w(sx, sy) { return { x: (sx - F.cw / 2) / F.zoom + F.cam.x, y: (sy - F.ch / 2) / F.zoom + F.cam.y }; }
   function w2s(x, y) { return { x: (x - F.cam.x) * F.zoom + F.cw / 2, y: (y - F.cam.y) * F.zoom + F.ch / 2 }; }
   function maxY() { return F.layout && F.layout.coastal ? F.layout.coastY - 60 : FH - 46; }
@@ -515,7 +607,7 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const k = e.key.toLowerCase();
     if (['arrowup', 'w', 'arrowdown', 's', 'arrowleft', 'a', 'arrowright', 'd'].includes(k)) {
-      F.keys[k] = true; F.moveTarget = null; e.preventDefault();
+      F.keys[k] = true; F.moveTarget = null; F.freeCam = false; e.preventDefault();
     } else if (k === 'e' || k === 'enter') {
       const near = nearestBuilding(110);
       if (near) openBuilding(near); else { const p = nearestPack(80); if (p) startPackBattle(p); }
@@ -526,29 +618,64 @@
     }
   }
   function onKeyUp(e) { const k = e.key.toLowerCase(); delete F.keys[k]; }
+
+  /* ---------------- v6: 드래그(팬) vs 탭(선택/이동) 완전 분리 ---------------- */
+  function dragThreshold(t) { return t === 'touch' ? 12 : 10; }
   function onDown(e) {
     if (!visible()) return;
     if (modalOpen()) return;
+    if (e.button != null && e.button !== 0) return;
+    if (F.drag) return;
     const r = F.canvas.getBoundingClientRect();
     const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    F.drag = { id: e.pointerId, sx, sy, camX: F.cam.x, camY: F.cam.y, moved: false, t: e.pointerType || 'mouse', downAt: performance.now() };
+    try { F.canvas.setPointerCapture(e.pointerId); } catch (err) { }
+  }
+  function onMove(e) {
+    const d = F.drag; if (!d || e.pointerId !== d.id) return;
+    const r = F.canvas.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const dx = sx - d.sx, dy = sy - d.sy;
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) > dragThreshold(d.t)) { d.moved = true; F.stats.drags++; F.moveTarget = null; }
+      else return;
+    }
+    F.cam.x = d.camX - dx / F.zoom;
+    F.cam.y = d.camY - dy / F.zoom;
+    F.stats.panPx = Math.round(Math.hypot(dx, dy));
+    if (F.view === 'zoom') F.freeCam = true;
+    clampCam();
+  }
+  function endDrag(e, cancelled) {
+    const d = F.drag; if (!d || (e && e.pointerId !== d.id)) return;
+    F.drag = null;
+    try { if (e && F.canvas.hasPointerCapture && F.canvas.hasPointerCapture(e.pointerId)) F.canvas.releasePointerCapture(e.pointerId); } catch (err) { }
+    if (cancelled || d.moved) {
+      // 드래그였으면 어떤 경우에도 시설 오픈·이동 명령·출항을 실행하지 않는다
+      F.suppressTapUntil = performance.now() + 180;
+      if (cancelled) F.stats.suppressed++;
+      return;
+    }
+    if (performance.now() < F.suppressTapUntil) { F.stats.suppressed++; return; }
+    tapAt(d.sx, d.sy);
+  }
+  function tapAt(sx, sy) {
+    F.stats.taps++;
     const w = s2w(sx, sy);
-    // 1) 보스 소굴
-    if (Math.hypot(w.x - F.boss.x, w.y - (F.boss.y - 50)) < 130 || Math.hypot(w.x - F.boss.x, w.y - F.boss.y) < 96) { tryBoss(); return; }
+    // 1) 보스 소굴 (야외)
+    if (Math.hypot(w.x - F.boss.x, w.y - (F.boss.y - 50)) < 130 || Math.hypot(w.x - F.boss.x, w.y - F.boss.y) < 96) { F.stats.boss++; tryBoss(); return; }
     // 2) 시설 건물 — 탭하면 바로 패널 오픈
     for (const b of F.buildings) {
-      if (Math.abs(w.x - b.x) < b.w * 0.6 && w.y > b.y - b.h - 26 && w.y < b.y + 34) { openBuilding(b); return; }
+      if (Math.abs(w.x - b.x) < b.w * 0.6 && w.y > b.y - b.h - 26 && w.y < b.y + 34) { F.stats.opens++; openBuilding(b); return; }
     }
     // 3) 출구(세계지도)
     const pt = F.portal;
-    if (Math.abs(w.x - pt.x) < 84 && w.y > pt.y - pt.h - 20 && w.y < pt.y + 28) { DS.ui.toast('세계지도로 나갑니다.', 1200); DS.ui.showScreen('world'); return; }
-    // 4) 몬스터 무리 탭 → 그쪽으로 걸어가 부딪히면 전투 (원거리는 목적지만 설정)
+    if (Math.abs(w.x - pt.x) < 84 && w.y > pt.y - pt.h - 20 && w.y < pt.y + 28) { F.stats.portal++; DS.ui.toast('세계지도로 나갑니다.', 1200); DS.ui.showScreen('world'); return; }
+    // 4) 땅 탭 → 그쪽으로 걸어간다 (몬스터 무리·보스에 부딪히면 전투)
+    F.stats.moves++;
     F.moveTarget = { x: clamp(w.x, 40, FW - 40), y: clamp(w.y, 40, maxY()) };
     F.ripples.push({ x: F.moveTarget.x, y: F.moveTarget.y, t: 0 });
-  }
-  function walkToThen(x, y, b) {
-    // 건물 앞까지 걸어가서 문 앞에 닿으면 열리는 방식
-    F.moveTarget = { x, y, b };
-    F.ripples.push({ x, y, t: 0 });
+    if (F.view === 'zoom') F.freeCam = false;
   }
 
   /* ---------------- 이동/충돌 ---------------- */
@@ -563,7 +690,8 @@
   }
   F.teleport = function (x, y) {
     F.player.x = clamp(x, 40, FW - 40); F.player.y = clamp(y, 40, maxY());
-    F.player.tx = F.player.x; F.player.ty = F.player.y; F.moveTarget = null; F.cam.x = F.player.x; F.cam.y = F.player.y; clampCam();
+    F.player.tx = F.player.x; F.player.ty = F.player.y; F.moveTarget = null;
+    if (F.view === 'zoom') { F.cam.x = F.player.x; F.cam.y = F.player.y; clampCam(); }
   };
 
   function nearestBuilding(rad) {
@@ -657,10 +785,13 @@
       else { const st = Math.min(dd, speed * dt); movePlayer(dx / dd * st, dy / dd * st); p.dir = dx > 0.5 ? 1 : dx < -0.5 ? -1 : p.dir; moved = true; }
     }
     p.moving = moved;
-    if (moved) p.bob += dt * 11;
-    // 2) 카메라 추적
-    const k = Math.min(1, dt * 5.5);
-    F.cam.x += (p.x - F.cam.x) * k; F.cam.y += (p.y + 24 - F.cam.y) * k; clampCam();
+    if (moved) { p.bob += dt * 11; if (F.freeCam) F.freeCam = false; }
+    // 2) 카메라 추적 — '확대'(걷기) 시점에서만 플레이어를 따라간다. 한눈에 보기(town/full)에서는 고정
+    if (F.view === 'zoom' && !F.freeCam && !(F.drag && F.drag.moved)) {
+      const k = Math.min(1, dt * 5.5);
+      F.cam.x += (p.x - F.cam.x) * k; F.cam.y += (p.y + 24 - F.cam.y) * k;
+    }
+    clampCam();
     // 3) 몬스터 무리 배회
     for (const pk of F.packs) {
       if (pk.respawnAt > F.time) continue;
@@ -705,9 +836,10 @@
     if (!F.ready || !F.terrain || !g) return;
     const z = F.zoom, cw = F.cw, ch = F.ch;
     ctx.setTransform(F.dpr * z, 0, 0, F.dpr * z, F.dpr * (cw / 2 - F.cam.x * z), F.dpr * (ch / 2 - F.cam.y * z));
-    // 지형 (화면에 보이는 부분만)
+    // 지형 (화면에 보이는 부분만 — fit 뷰에서는 음수 좌표가 나오므로 원본/대상 사각형을 따로 계산)
     const vx = F.cam.x - cw / (2 * z) - 20, vy = F.cam.y - ch / (2 * z) - 20, vw = cw / z + 40, vh = ch / z + 40;
-    ctx.drawImage(F.terrain, clamp(vx, 0, FW), clamp(vy, 0, FH), Math.min(vw, FW), Math.min(vh, FH), clamp(vx, 0, FW), clamp(vy, 0, FH), Math.min(vw, FW), Math.min(vh, FH));
+    const sx0 = clamp(vx, 0, FW), sy0 = clamp(vy, 0, FH), sx1 = clamp(vx + vw, 0, FW), sy1 = clamp(vy + vh, 0, FH);
+    if (sx1 > sx0 && sy1 > sy0) ctx.drawImage(F.terrain, sx0, sy0, sx1 - sx0, sy1 - sy0, sx0, sy0, sx1 - sx0, sy1 - sy0);
     // 낮빛·비네트 (지형 위)
     ctx.save();
     const lg = ctx.createRadialGradient(F.cam.x, F.cam.y, 120, F.cam.x, F.cam.y, Math.max(cw, ch) * 0.82 / z);
@@ -746,6 +878,8 @@
     // 대기풍 파티클 (화면 좌표)
     ctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0);
     drawParticles(ctx);
+    // v6: 축소 뷰에서는 시설·무리·보스 이름을 화면 좌표 라벨로 읽기 좋게 표시
+    if (z < 0.55) drawScreenLabels(ctx);
     // 소지도(미니맵)
     if (F.minimapOn !== false) drawMinimap(ctx);
     // 안개/비네트 화면 테두리
@@ -829,16 +963,18 @@
     // 처마 끝 장식
     ctx.strokeStyle = hexA(pal.accent, 0.85); ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(x - eave - 4, wallTop + 4); ctx.lineTo(x - eave + 12, wallTop + 8); ctx.moveTo(x + eave + 4, wallTop + 4); ctx.lineTo(x + eave - 12, wallTop + 8); ctx.stroke();
-    // 현판
-    const label = b.name;
-    ctx.font = 'bold 19px "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
-    const tw = Math.max(64, ctx.measureText(label).width + 24), th = 30;
-    const sx = x - tw / 2, sy = wallTop + wallH * 0.30 - th / 2;
-    ctx.fillStyle = 'rgba(20,14,8,.35)'; ctx.beginPath(); roundRect(ctx, sx + 3, sy + 4, tw, th, 6); ctx.fill();
-    ctx.fillStyle = '#f4e7c6'; ctx.beginPath(); roundRect(ctx, sx, sy, tw, th, 6); ctx.fill();
-    ctx.strokeStyle = mode === 'boss' ? '#8a4fb0' : '#8a6426'; ctx.lineWidth = 2.4; ctx.stroke();
-    ctx.fillStyle = mode === 'boss' ? '#5a2a78' : '#2a1c0c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, x, sy + th / 2 + 1);
+    // 현판 (축소 뷰에서는 화면 좌표 라벨로 대신한다)
+    if (F.zoom >= 0.55) {
+      const label = b.name;
+      ctx.font = 'bold 19px "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
+      const tw = Math.max(64, ctx.measureText(label).width + 24), th = 30;
+      const sx = x - tw / 2, sy = wallTop + wallH * 0.30 - th / 2;
+      ctx.fillStyle = 'rgba(20,14,8,.35)'; ctx.beginPath(); roundRect(ctx, sx + 3, sy + 4, tw, th, 6); ctx.fill();
+      ctx.fillStyle = '#f4e7c6'; ctx.beginPath(); roundRect(ctx, sx, sy, tw, th, 6); ctx.fill();
+      ctx.strokeStyle = mode === 'boss' ? '#8a4fb0' : '#8a6426'; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.fillStyle = mode === 'boss' ? '#5a2a78' : '#2a1c0c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, x, sy + th / 2 + 1);
+    }
     // 등불
     for (const lx of [x - doorW - 22, x + doorW + 22]) {
       const ggl = ctx.createRadialGradient(lx, y - plH - doorH * 0.7, 2, lx, y - plH - doorH * 0.7, 44);
@@ -875,12 +1011,14 @@
     ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y - h * 0.42, w * 0.34, h * 0.36, 0, 0, 7); ctx.fill();
     ctx.strokeStyle = 'rgba(200,255,230,' + (0.85 - pu * 0.6) + ')'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.ellipse(x, y - h * 0.42, w * 0.22 + pu * 26, h * 0.28 + pu * 12, 0, 0, 7); ctx.stroke();
-    // 표지판
-    ctx.font = 'bold 20px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const label = '세계지도 출구';
-    const tw = ctx.measureText(label).width + 24, sx = x - tw / 2, sy = y - h * 0.94 - 38;
-    ctx.beginPath(); roundRect(ctx, sx, sy, tw, 30, 8); ctx.fillStyle = 'rgba(12,30,24,.9)'; ctx.fill(); ctx.strokeStyle = '#6fd6a4'; ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.fillStyle = '#c8ffe0'; ctx.fillText(label, x, sy + 16);
+    // 표지판 (축소 뷰에서는 화면 좌표 라벨로 대신)
+    if (F.zoom >= 0.55) {
+      ctx.font = 'bold 20px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const label = '세계지도 출구';
+      const tw = ctx.measureText(label).width + 24, sx = x - tw / 2, sy = y - h * 0.94 - 38;
+      ctx.beginPath(); roundRect(ctx, sx, sy, tw, 30, 8); ctx.fillStyle = 'rgba(12,30,24,.9)'; ctx.fill(); ctx.strokeStyle = '#6fd6a4'; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = '#c8ffe0'; ctx.fillText(label, x, sy + 16);
+    }
     ctx.restore();
   }
   function drawPack(ctx, pk) {
@@ -899,7 +1037,8 @@
     }
     ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.beginPath(); ctx.ellipse(pk.x, pk.y + 2, 28, 10, 0, 0, 7); ctx.fill();
     if (ready(im)) { const w = H * (im.naturalWidth / im.naturalHeight); ctx.save(); ctx.translate(pk.x, pk.y - wob); if (pk.dir < 0) ctx.scale(-1, 1); ctx.drawImage(im, -w / 2, -H, w, H); ctx.restore(); }
-    // 이름·레벨 배지
+    // 이름·레벨 배지 (축소 뷰에서는 화면 좌표 라벨로 대신)
+    if (F.zoom < 0.55) { ctx.restore(); return; }
     const label = pk.name + ' Lv.' + pk.lv;
     ctx.font = 'bold 17px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const tw = ctx.measureText(label).width + 34, bx = pk.x - tw / 2, by = pk.y - H - 30;
@@ -928,7 +1067,8 @@
     const H = 168, wob = Math.sin(F.time * 2) * 3;
     ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(b.x, b.y + 4, 48, 16, 0, 0, 7); ctx.fill();
     if (ready(im)) { const w = H * (im.naturalWidth / im.naturalHeight); ctx.drawImage(im, b.x - w / 2, b.y - H + wob, w, H); }
-    // 배지
+    // 배지 (축소 뷰에서는 화면 좌표 라벨로 대신)
+    if (F.zoom < 0.55) { ctx.restore(); return; }
     const cleared = DS.g && DS.g.bossClears[b.id];
     const label = (cleared ? '✓ ' : '') + '보스 Lv.' + b.lv + ' ' + b.title + ' ' + b.name;
     ctx.font = 'bold 20px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -971,6 +1111,64 @@
     }
     ctx.restore();
   }
+  /* ---------------- v6: 축소 뷰 화면 좌표 라벨 (시설·출구·무리·보스) ---------------- */
+  const SHORT_FAC = { market: '교역소', weapon: '무기·방어구', potion: '약재상', guild: '용병 고용소', promote: '전직소', inn: '주막·여관', store: '창고', fac: '생산시설', quest: '퀘스트', boss: '보스 소굴 입구' };
+  function drawScreenLabels(ctx) {
+    const cw = F.cw, ch = F.ch;
+    if (!F.layout) return;
+    const placed = [];
+    function free(r) {
+      if (r.x < 2 || r.y < 2 || r.x + r.w > cw - 2 || r.y + r.h > ch - 2) return false;
+      for (const p of placed) if (r.x < p.x + p.w + 2 && r.x + r.w + 2 > p.x && r.y < p.y + p.h + 1 && r.y + r.h + 1 > p.y) return false;
+      return true;
+    }
+    function pill(ax, ay, text, fg, bg, border, prefer) {
+      ctx.save();
+      ctx.font = 'bold 10.5px "Noto Sans KR", system-ui, sans-serif';
+      const tw = Math.ceil(ctx.measureText(text).width) + 14, th = 17;
+      const cands = prefer === 'below'
+        ? [[0, 2], [0, 21], [0, -19], [-tw / 2 - 6, 0], [tw / 2 + 6, 0]]
+        : [[0, -th - 2], [0, 2], [0, -th - 21], [0, 21], [-tw / 2 - 6, -th / 2], [tw / 2 + 6, -th / 2]];
+      let bx = ax - tw / 2, by = ay + cands[0][1];
+      for (const c of cands) {
+        const r = { x: ax - tw / 2 + c[0], y: ay + c[1], w: tw, h: th };
+        if (free(r)) { bx = r.x; by = r.y; break; }
+      }
+      bx = clamp(bx, 3, cw - tw - 3); by = clamp(by, 3, ch - th - 3);
+      placed.push({ x: bx, y: by, w: tw, h: th });
+      ctx.beginPath(); roundRect(ctx, bx, by, tw, th, 8); ctx.fillStyle = bg; ctx.fill();
+      ctx.strokeStyle = border; ctx.lineWidth = 1.1; ctx.stroke();
+      ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx + tw / 2, by + th / 2 + 0.5);
+      ctx.restore();
+    }
+    // 시설 10곳
+    for (const b of F.buildings) {
+      const p = w2s(b.x, b.y - b.h * 1.02);
+      if (p.x < -90 || p.y < -40 || p.x > cw + 90 || p.y > ch + 40) continue;
+      const isBoss = b.fac === 'boss';
+      pill(p.x, p.y, SHORT_FAC[b.fac] || b.name, isBoss ? '#e7c8ff' : '#ffeccb', isBoss ? 'rgba(48,20,64,.9)' : 'rgba(14,26,28,.88)', isBoss ? 'rgba(200,140,255,.75)' : 'rgba(232,188,99,.62)');
+    }
+    // 세계지도 출구
+    {
+      const pt = F.portal; const p = w2s(pt.x, pt.y - pt.h);
+      if (!(p.x < -90 || p.y < -40 || p.x > cw + 90 || p.y > ch + 40)) pill(p.x, p.y - 2, '세계지도 출구', '#c8ffe0', 'rgba(10,30,24,.88)', 'rgba(111,214,164,.75)');
+    }
+    // 몬스터 무리 (레벨 배지)
+    for (const pk of F.packs) {
+      if (pk.respawnAt > F.time) continue;
+      const p = w2s(pk.x, pk.y);
+      if (p.x < -40 || p.y < -20 || p.x > cw + 40 || p.y > ch + 30) continue;
+      pill(p.x, p.y - 74 * F.zoom - 3, 'Lv.' + pk.lv, '#ffd9cc', 'rgba(36,12,10,.88)', 'rgba(240,110,82,.72)');
+    }
+    // 보스 소굴 (야외)
+    {
+      const b = F.boss; const p = w2s(b.x, b.y);
+      if (!(p.x < -90 || p.y < -40 || p.x > cw + 90 || p.y > ch + 60)) {
+        pill(p.x, p.y - 150 * F.zoom - 6, '보스 Lv.' + b.lv, '#ffe0ad', 'rgba(48,18,64,.92)', 'rgba(255,191,110,.8)');
+      }
+    }
+  }
   function drawMinimap(ctx) {
     const cw = F.cw, ch = F.ch;
     const compact = cw < 760;
@@ -1004,6 +1202,11 @@
     const px = mx + F.player.x * sx, py = my + F.player.y * sy;
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(px, py, 3.2, 0, 7); ctx.fill();
     ctx.strokeStyle = '#ffcf66'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(px, py, 5.4, 0, 7); ctx.stroke();
+    // 현재 화면에 보이는 범위 사각형
+    const vwW = F.cw / F.zoom, vwH = F.ch / F.zoom;
+    const rx0 = clamp(mx + (F.cam.x - vwW / 2) * sx, mx, mx + mw), ry0 = clamp(my + (F.cam.y - vwH / 2) * sy, my, my + mh);
+    const rx1 = clamp(mx + (F.cam.x + vwW / 2) * sx, mx, mx + mw), ry1 = clamp(my + (F.cam.y + vwH / 2) * sy, my, my + mh);
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.3; ctx.strokeRect(rx0, ry0, Math.max(2, rx1 - rx0), Math.max(2, ry1 - ry0));
     ctx.restore();
     // 라벨
     ctx.fillStyle = 'rgba(255,236,196,.88)'; ctx.font = 'bold 10px "Noto Sans KR", system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -1014,12 +1217,14 @@
   /* ---------------- 테스트/검증용 ---------------- */
   F.debug = function () {
     return {
-      nodeId: F.nodeId, world: [FW, FH], cw: F.cw, ch: F.ch, zoom: F.zoom, cam: { x: Math.round(F.cam.x), y: Math.round(F.cam.y) },
+      nodeId: F.nodeId, world: [FW, FH], cw: F.cw, ch: F.ch, zoom: F.zoom, fitZoom: F.fitZoom, zoomMul: F.zoomMul, view: F.view, cam: { x: Math.round(F.cam.x), y: Math.round(F.cam.y) },
       player: { x: Math.round(F.player.x), y: Math.round(F.player.y) },
-      buildings: F.buildings.map(b => ({ id: b.id, name: b.name, x: b.x, y: b.y })), portal: F.portal,
+      townBox: townBox(), insets: safeInsets(), dragging: !!(F.drag && F.drag.moved), suppressTapUntil: F.suppressTapUntil, stats: Object.assign({}, F.stats),
+      buildings: F.buildings.map(b => ({ id: b.id, name: b.name, x: b.x, y: b.y, w: b.w, h: b.h })), portal: F.portal,
       packs: F.packs.map(p => ({ id: p.id, kind: p.kind, name: p.name, lv: p.lv, count: p.count, x: Math.round(p.x), y: Math.round(p.y) })),
       boss: F.boss, minimapOn: F.minimapOn, terrain: !!F.terrain
     };
   };
+  F.screenPos = function (worldX, worldY) { return w2s(worldX, worldY); };
   F.W = FW; F.H = FH;
 })();
