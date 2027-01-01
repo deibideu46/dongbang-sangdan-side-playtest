@@ -581,7 +581,7 @@
         }
         let tgt = u.target ? byUid(u.target) : null;
         if (tgt && !tgt.alive) { u.target = null; tgt = null; if (u.order === 'attack') u.order = 'idle'; u.queuedSkill = null; }
-        if (!tgt && !auto) tgt = nearestEnemy(u, u.range * B.uf + 48 * B.uf); // 기회 공격(추격 없음)
+        if (!tgt && !auto) tgt = nearestEnemy(u, u.range * B.uf + 62 * B.uf); // 기회 공격(추격 없음)
         // 예약 스킬
         if (u.queuedSkill && tgt && tgt.alive) {
           const sk = DS.SKILLS[u.queuedSkill];

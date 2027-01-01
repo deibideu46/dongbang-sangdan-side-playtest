@@ -145,10 +145,10 @@
 
   /* ---------------- 보스 17 ---------------- */
   DS.BOSS_LIST = [
-    { id: 'b_hanyang', node: 'hanyang', name: '흑풍대왕', title: '북악의 산군', lv: 2, hp: 520, atk: 15, def: 3, portrait: 'img/boss_hanyang.jpg', kind: 'bandit', color: '#7a3b2e',
+    { id: 'b_hanyang', node: 'hanyang', name: '흑풍대왕', title: '북악의 산군', lv: 2, hp: 460, atk: 12, def: 3, portrait: 'img/boss_hanyang.jpg', kind: 'bandit', color: '#7a3b2e',
       desc: '북악산에 웅거한 산적 두목. 도끼를 휘두르며 주변을 후려친다.',
       patterns: [{ id: 'slam', name: '도끼 내려치기', kind: 'aoe_target', cd: 7, windup: 1.1, radius: 78, power: 1.5 }, { id: 'roar', name: '산군의 포효', kind: 'buff_self', cd: 15, buff: { atk: 0.25 }, dur: 7 }],
-      adds: [{ name: '산적', kind: 'bandit', count: 2 }],
+      adds: [{ name: '산적', kind: 'bandit', count: 1 }],
       reward: { gold: 180, exp: 110, fame: 5, equip: 'w_ironmace', mat: 'bm_hanyang', goods: { ginseng: 2 } } },
     { id: 'b_jemulpo', node: 'jemulpo', name: '청린', title: '포구의 이무기', lv: 4, hp: 950, atk: 20, def: 5, portrait: 'img/boss_jemulpo.jpg', kind: 'serpent', color: '#2e7d86',
       desc: '제물포 앞바다에 나타난 푸른 이무기. 물기둥으로 넓은 범위를 휩쓴다.',
