@@ -211,8 +211,8 @@
     list.forEach((u, i) => {
       const c = Math.floor(i / rows), r = i % rows;
       // 대각선 대치 구도: 위쪽 유닛일수록 상대 진영 쪽으로 약간 전진
-      const diag = (r - (rows - 1) / 2) * 20 * B.uf;
-      u.x = ally ? 172 + c * 92 + diag : FW - 172 - c * 92 - diag;
+      const diag = (r - (rows - 1) / 2) * Math.min(20 * B.uf, 26);
+      u.x = DS.clamp(ally ? 178 + c * 92 + diag : FW - 178 - c * 92 - diag, 70, FW - 70);
       u.y = startY + r * (spanY / Math.max(1, rows - 1 || 1)) * (rows > 1 ? 1 : 0) + (rows === 1 ? spanY / 2 : 0);
       u.tx = u.x; u.ty = u.y;
     });
