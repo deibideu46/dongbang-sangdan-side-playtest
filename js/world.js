@@ -298,7 +298,8 @@
     const isCur = g.node === n.id && !g.travel;
     const reg = DS.REGIONS[n.region];
     const r = isSel ? 16 : (visited ? 14 : 12);
-    const alpha = visited ? 1 : 0.72;
+    let alpha = visited ? 1 : 0.72;
+    if (!isSel && W.selected) alpha *= visited ? 0.8 : 0.62;
     ctx.save(); ctx.globalAlpha = alpha;
     // 현재 위치 맥동
     if (isCur) {
