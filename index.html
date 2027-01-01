@@ -23,6 +23,7 @@
       <div class="world-map-wrap">
         <canvas id="worldCanvas"></canvas>
         <div class="map-tools">
+          <button data-act="zoom-fit" id="worldFitBtn" aria-label="전체 보기" title="전체 보기">⛶</button>
           <button data-act="zoom-in" aria-label="확대">＋</button>
           <button data-act="zoom-out" aria-label="축소">－</button>
           <button data-act="zoom-center" aria-label="현재 위치">◎</button>
@@ -56,6 +57,15 @@
           <div class="field-topbtns">
             <button class="fbtn" data-act="go-world">← 세계지도</button>
             <button class="fbtn" data-act="field-minimap" id="fieldMiniBtn">소지도 ON</button>
+            <span class="field-viewgrp" role="group" aria-label="필드 시점">
+              <button class="fbtn viewbtn" data-act="field-view" data-a="town" id="fvTown">마을</button>
+              <button class="fbtn viewbtn" data-act="field-view" data-a="full" id="fvFull">전체 필드</button>
+              <button class="fbtn viewbtn" data-act="field-view" data-a="zoom" id="fvZoom">확대</button>
+            </span>
+            <span class="field-zoomgrp" role="group" aria-label="확대/축소">
+              <button class="fbtn zbtn" data-act="field-zoom" data-a="1.22" aria-label="확대">＋</button>
+              <button class="fbtn zbtn" data-act="field-zoom" data-a="0.82" aria-label="축소">－</button>
+            </span>
           </div>
         </div>
         <div class="field-pad" id="fieldPad" aria-label="이동 패드">
@@ -64,7 +74,7 @@
           <button data-a="right" aria-label="오른쪽">▶</button>
           <button data-a="down" aria-label="아래">▼</button>
         </div>
-        <div class="field-hint" id="fieldHint">WASD·방향키·터치로 이동 · 시설에 닿으면 열립니다</div>
+        <div class="field-hint" id="fieldHint">끌어서 이동 · 시설을 톡 누르면 입장 · WASD/방향키로 걷기</div>
         <aside id="fieldDrawer" class="hidden">
           <div class="fd-head"><b id="fdTitle">교역소</b><button class="icon-btn" data-act="field-drawer-close" aria-label="닫기">✕</button></div>
           <div class="fd-tabs" id="fdTabs"></div>
@@ -87,25 +97,51 @@
     <section id="scr-battle" class="screen">
       <canvas id="battleCanvas"></canvas>
       <div id="battleTop">
-        <div class="bt-title"><b id="btName">전투</b><span id="btSub"></span></div>
-        <div class="bt-ctrl">
-          <button data-act="b-pause" id="btPause">일시정지</button>
-          <button data-act="b-speed" id="btSpeed">1×</button>
+        <div class="bh-hud">
+          <div class="bh-side ally">
+            <div class="bh-count"><span class="bh-flag">아군</span><b id="bAliveA">0</b><small>/<span id="bAliveAT">0</span></small></div>
+            <div class="bh-bar ally"><i id="bAliveABar"></i></div>
+          </div>
+          <div class="bh-mid">
+            <div class="bh-title"><b id="btName">전투</b><span id="btLv" class="bh-lv">Lv.1</span></div>
+            <div class="bh-sub"><span id="btTime">00:00</span><span class="bh-dot">·</span><span id="btSub"></span></div>
+          </div>
+          <div class="bh-side enemy">
+            <div class="bh-count"><b id="bAliveE">0</b><small>/<span id="bAliveET">0</span></small><span class="bh-flag">적군</span></div>
+            <div class="bh-bar enemy"><i id="bAliveEBar"></i></div>
+          </div>
+        </div>
+        <div id="btBossBar" class="hidden">
+          <div class="bb-line"><span class="bb-skull">☠</span><b id="btBossName"></b><span id="btBossHp"></span></div>
+          <div class="bh-bossbar"><i id="btBossFill"></i></div>
+        </div>
+        <div class="bh-ctrl">
+          <button data-act="b-speed" id="btSpeed" title="배속 순환 (1× → 2× → 4×)">2×</button>
           <button data-act="b-auto" id="btAuto">자동 OFF</button>
+          <button data-act="b-pause" id="btPause">⏸ 일시정지</button>
+          <button data-act="b-result" id="btResult" class="gold" title="남은 전투를 즉시 결산">⚡ 결과</button>
           <button data-act="b-retreat" class="danger">퇴각</button>
         </div>
       </div>
       <div id="battleBottom">
-        <div class="bb-main">
-          <div class="bb-portrait-wrap"><img id="bbPortrait" class="bb-portrait" alt=""><span id="bbRole" class="bb-role"></span></div>
-          <div class="bb-info" id="bbInfo">아군을 선택하세요</div>
+        <div class="bb-left">
+          <div class="bb-main">
+            <div class="bb-portrait-wrap"><img id="bbPortrait" class="bb-portrait" alt=""><span id="bbRole" class="bb-role"></span></div>
+            <div class="bb-info" id="bbInfo">아군을 선택하세요</div>
+          </div>
+          <div class="bb-actions">
+            <button data-act="b-select-all">전체 선택</button>
+            <button data-act="b-select-none">선택 해제</button>
+            <button data-act="b-gather">집결</button>
+            <button data-act="b-item" data-a="p_heal_s">회복약 <span id="btPot"></span></button>
+          </div>
         </div>
         <div class="bb-skills" id="bbSkills"></div>
-        <div class="bb-actions">
-          <button data-act="b-select-all">전체 선택</button>
-          <button data-act="b-select-none">선택 해제</button>
-          <button data-act="b-gather">집결</button>
-          <button data-act="b-item" data-a="p_heal_s">회복약 <span id="btPot"></span></button>
+        <div class="bb-tactics" id="btTactics">
+          <button class="tct" data-act="b-tactic" data-a="volley" id="tct_volley"><i>🏹</i><b>일제사격</b><small>준비</small></button>
+          <button class="tct" data-act="b-tactic" data-a="fire" id="tct_fire"><i>🔥</i><b>화공</b><small>준비</small></button>
+          <button class="tct" data-act="b-tactic" data-a="charge" id="tct_charge"><i>🐎</i><b>돌격</b><small>준비</small></button>
+          <button class="tct" data-act="b-tactic" data-a="rally" id="tct_rally"><i>📣</i><b>함성</b><small>준비</small></button>
         </div>
       </div>
     </section>

@@ -391,3 +391,125 @@ body.in-battle #topbar, body.in-battle #bottomNav { display: none; }
   .field-loc b { font-size: 14px; }
   .fbtn { font-size: 11px; padding: 4px 8px; min-height: 34px; }
 }
+
+/* ============================================================
+   v6 — 한 화면 맞춤 뷰(town/full/zoom) · 드래그 방지 · 패권전식 전투
+   ============================================================ */
+.field-viewgrp, .field-zoomgrp { display: inline-flex; gap: 3px; padding: 2px; border-radius: 12px; background: rgba(8,16,18,.6); border: 1px solid var(--line2); }
+.field-viewgrp .fbtn, .field-zoomgrp .fbtn { min-height: 32px; padding: 3px 9px; border-radius: 9px; border-color: transparent; background: transparent; }
+.fbtn.on { background: linear-gradient(180deg, rgba(232,188,99,.34), rgba(232,188,99,.14)); border-color: var(--gold); color: #fff3d5; box-shadow: 0 0 10px rgba(232,188,99,.25); }
+.field-zoomgrp .zbtn { min-width: 34px; padding: 3px 6px; font-size: 15px; }
+
+/* 모바일 세계지도: 지도가 여백 없이 꽉 차고, 범례·도구가 거점을 가리지 않는다 */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .world-map-wrap { flex: none; height: auto; aspect-ratio: 1344 / 756; max-height: 46dvh; width: 100%; }
+  .map-legend { display: none; }
+  .map-tools { flex-direction: row; right: 6px; top: 6px; gap: 4px; }
+  .map-tools button { width: 34px; height: 34px; font-size: 15px; border-radius: 9px; }
+  .travel-banner { top: auto; bottom: 6px; font-size: 10.5px; padding: 3px 9px; }
+  .field-top { top: 6px; }
+  .field-topbtns { gap: 4px; }
+}
+
+/* ---------- 전투 HUD (패권전식 컴팩트 상단 바) ---------- */
+#battleTop { flex-direction: column; align-items: stretch; gap: 5px; padding: 6px 8px 0; }
+.bh-hud { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+.bh-side { flex: 0 0 auto; min-width: 96px; display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; border-radius: 10px; background: rgba(9,18,20,.82); border: 1px solid var(--line2); backdrop-filter: blur(3px); }
+.bh-side.ally { border-color: rgba(110,220,166,.45); }
+.bh-side.enemy { border-color: rgba(240,120,96,.45); }
+.bh-side.enemy .bh-count { justify-content: flex-end; }
+.bh-count { display: flex; align-items: baseline; gap: 3px; line-height: 1; }
+.bh-count b { font-family: var(--serif); font-size: 19px; color: #fff3d6; }
+.bh-count small { font-size: 10px; color: var(--muted); }
+.bh-flag { font-size: 9.5px; font-weight: 700; letter-spacing: .5px; padding: 1px 6px; border-radius: 99px; }
+.bh-side.ally .bh-flag { background: rgba(47,138,98,.4); color: #a8f5cf; }
+.bh-side.enemy .bh-flag { background: rgba(150,52,38,.45); color: #ffc4b2; }
+.bh-bar { height: 5px; border-radius: 99px; background: rgba(0,0,0,.55); overflow: hidden; }
+.bh-bar i { display: block; height: 100%; width: 100%; transition: width .25s; }
+.bh-bar.ally i { background: linear-gradient(90deg, #2fae76, #9dffc8); }
+.bh-bar.enemy i { background: linear-gradient(90deg, #d23a2b, #ff8a60); }
+.bh-mid { flex: 1; min-width: 0; text-align: center; padding: 3px 6px; border-radius: 10px; background: rgba(9,18,20,.82); border: 1px solid var(--line); backdrop-filter: blur(3px); }
+.bh-title { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+.bh-title b { font-family: var(--serif); color: var(--gold); font-size: 16px; letter-spacing: .5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-lv { flex: none; font-size: 10px; font-weight: 700; color: #ffd9c8; padding: 1px 7px; border-radius: 99px; background: rgba(180,56,36,.5); border: 1px solid rgba(255,150,120,.55); }
+.bh-sub { font-size: 10.5px; color: var(--paper2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bh-sub .bh-dot { margin: 0 4px; color: var(--muted); }
+#btBossBar { pointer-events: none; width: min(560px, 86%); margin: 0 auto; padding: 3px 9px 5px; border-radius: 10px; background: rgba(34,12,12,.86); border: 1px solid rgba(255,150,110,.55); }
+#btBossBar .bb-line { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+#btBossBar .bb-skull { color: #ffb36b; }
+#btBossBar b { color: #ffe0c2; font-size: 12px; }
+#btBossBar span:last-child { margin-left: auto; color: #ffc9b4; font-size: 10.5px; }
+.bh-bossbar { height: 6px; border-radius: 99px; background: rgba(0,0,0,.6); overflow: hidden; margin-top: 3px; }
+.bh-bossbar i { display: block; height: 100%; background: linear-gradient(90deg, #b32d22, #ff9a6a); }
+.bh-ctrl { display: flex; gap: 5px; justify-content: flex-end; flex-wrap: wrap; pointer-events: auto; }
+.bh-ctrl button { min-height: 34px; padding: 3px 10px; border-radius: 9px; border: 1px solid var(--line); background: rgba(16,30,32,.9); color: var(--paper); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.bh-ctrl button.on { background: rgba(232,188,99,.3); color: #fff3d5; border-color: var(--gold); }
+.bh-ctrl button.gold { background: linear-gradient(180deg, rgba(232,188,99,.34), rgba(232,188,99,.16)); border-color: var(--gold); color: #ffe9b4; }
+.bh-ctrl button.danger { background: rgba(140,48,36,.85); border-color: #d06c57; color: #ffe6df; }
+
+/* 하단: 좌(초상화·지휘) / 중(유닛 스킬) / 우(전술 4종) */
+#battleBottom { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; padding: 7px 9px 9px; }
+.bb-left { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.bb-tactics { display: flex; gap: 5px; }
+.tct { position: relative; width: 84px; min-height: 50px; padding: 4px 4px 3px; border-radius: 11px; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(36,58,60,.96), rgba(18,32,34,.96)); color: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.1; }
+.tct i { font-style: normal; font-size: 16px; }
+.tct b { font-size: 11.5px; font-weight: 800; letter-spacing: .3px; color: #ffe9c0; }
+.tct small { font-size: 9.5px; color: var(--muted); }
+.tct.cd { opacity: .55; }
+.tct.cd small { color: #ffd9a0; font-weight: 700; }
+.tct.ready { border-color: #e8bc63; animation: tctPulse 1.5s ease-in-out infinite; }
+.tct.ready small { color: #ffe6a1; font-weight: 700; }
+@keyframes tctPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255,214,110,0), inset 0 0 0 1px rgba(232,188,99,.35); }
+  50% { box-shadow: 0 0 15px 2px rgba(255,214,110,.5), inset 0 0 14px rgba(255,214,110,.18); }
+}
+@media (prefers-reduced-motion: reduce) { .tct.ready { animation: none; } }
+
+/* 결과창 KPI 스트립 */
+#dialog[data-kind="result"] .dialog-inner { width: min(560px, 100%); }
+.res-banner { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: -2px 0 9px; padding: 10px 8px 9px; border-radius: 13px; border: 1px solid var(--line); background: radial-gradient(ellipse at 50% 0%, rgba(232,188,99,.22), rgba(0,0,0,.2) 70%); text-align: center; }
+.res-banner.win { border-color: var(--gold); background: radial-gradient(ellipse at 50% 0%, rgba(232,188,99,.30), rgba(26,44,34,.5) 72%); }
+.res-banner.lose { border-color: #c05a48; background: radial-gradient(ellipse at 50% 0%, rgba(190,70,52,.30), rgba(30,14,14,.5) 72%); }
+.res-banner.retreat { border-color: #8a98a0; }
+.res-kicker { font-family: var(--serif); font-size: 10px; letter-spacing: 4px; color: var(--gold); opacity: .9; }
+.res-banner.lose .res-kicker { color: #ff9d86; }
+.res-head { font-family: var(--serif); font-size: 25px; letter-spacing: 2px; color: #fff4d8; line-height: 1.15; }
+.res-sub { font-size: 11.5px; color: var(--paper2); }
+.res-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 0 0 7px; }
+.res-kpi .rk { background: rgba(0,0,0,.28); border: 1px solid var(--line2); border-radius: 10px; padding: 6px 3px 5px; text-align: center; min-width: 0; }
+.res-kpi .rk span { display: block; font-size: 9.5px; color: var(--muted); letter-spacing: -.2px; white-space: nowrap; }
+.res-kpi .rk b { display: block; font-size: 14px; color: #fff0cc; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-kpi .rk.gold b { color: #ffd166; }
+.res-kpi .rk.jade b { color: #9ff0c8; }
+.res-tactic-note { text-align: center; font-size: 11px; color: #ffe0a6; background: rgba(232,188,99,.1); border: 1px dashed rgba(232,188,99,.45); border-radius: 9px; padding: 4px 8px; margin: -2px 0 7px; }
+
+/* 전투 모바일 세로 */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #battleTop { padding: 5px 6px 0; gap: 4px; }
+  .bh-side { min-width: 70px; padding: 3px 6px; }
+  .bh-count b { font-size: 15px; }
+  .bh-flag { font-size: 8.5px; padding: 0 4px; }
+  .bh-title b { font-size: 13.5px; }
+  .bh-sub { font-size: 9.5px; }
+  .bh-ctrl { gap: 4px; }
+  .bh-ctrl button { min-height: 30px; padding: 2px 7px; font-size: 10.5px; }
+  #battleBottom { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 5px 7px 7px; }
+  .bb-tactics { order: -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .tct { width: auto; min-height: 44px; padding: 3px 2px; }
+  .tct i { font-size: 14px; }
+  .tct b { font-size: 10.5px; }
+  .tct small { font-size: 9px; }
+  .bb-actions button { min-height: 32px; font-size: 11px; padding: 2px 4px; }
+  .res-head { font-size: 21px; }
+  .res-kpi .rk b { font-size: 12px; }
+  .res-kpi .rk span { font-size: 8.5px; }
+}
+@media (max-height: 460px) {
+  .bh-ctrl button { min-height: 28px; padding: 2px 7px; font-size: 10.5px; }
+  .tct { min-height: 40px; width: 74px; }
+  .tct i { display: none; }
+  #battleBottom { padding: 4px 8px 5px; gap: 3px; }
+}
+.bb-skills-hint { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11px; color: var(--muted); padding: 3px 2px; line-height: 1.4; }
+.bb-skills-hint b { color: var(--gold); font-weight: 700; }
+.bb-skills-hint button { min-height: 30px; padding: 3px 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(28,48,50,.9); color: var(--paper); font-size: 11px; font-weight: 700; }

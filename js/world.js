@@ -16,7 +16,10 @@
     initialized: false,
     lastW: 0, lastH: 0,
     patrols: [], patrolReady: false, iconImg: {},
-    encFx: 0
+    encFx: 0,
+    // v6: 드래그/탭 분리 + 한 화면 fit
+    suppressUntil: 0,
+    stats: { taps: 0, drags: 0, suppressed: 0, selects: 0, panPx: 0 }
   };
 
   function img() { return DS.g ? DS.g : null; }
@@ -33,8 +36,10 @@
     initPatrols();
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerup', onUp);
-    canvas.addEventListener('pointercancel', onUp);
+    canvas.addEventListener('pointerup', function (e) { onUp(e, false); });
+    canvas.addEventListener('pointercancel', function (e) { onUp(e, true); });
+    canvas.addEventListener('lostpointercapture', function (e) { if (W.drag && W.drag.id === e.pointerId) onUp(e, true); });
+    window.addEventListener('blur', function () { W.pointers.clear(); W.drag = null; W.pinch = null; W.suppressUntil = performance.now() + 180; });
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
@@ -54,22 +59,19 @@
     W.cw = cw; W.ch = ch; W.dpr = dpr;
     W.canvas.width = Math.round(cw * dpr); W.canvas.height = Math.round(ch * dpr);
     W.base = Math.min(cw / IMG_W, ch / IMG_H);
-    if (W.lastW !== cw || W.lastH !== ch) {
-      W.lastW = cw; W.lastH = ch;
-      // 세로/좁은 화면에서는 현재 거점 중심으로 확대
-      if (cw / ch < 1.15) { W.cam.z = Math.max(W.cam.z, 2.0); }
-      clampCam();
-    }
+    W.lastW = cw; W.lastH = ch;
+    // v6: 화면 크기가 바뀌어도 확대를 덮어쓰지 않고 현재 배율을 유지한 채 범위만 보정
+    clampCam();
   };
 
+  // v6: 세계지도 한 화면 fit — 17개 거점 전체가 화면 안에 들어온다
+  W.fitWorld = function () { W.cam.z = 1; W.cam.x = IMG_W / 2; W.cam.y = IMG_H / 2; clampCam(); };
   W.ensureView = function () {
     W.resize();
-    const g = img(); if (!g) return;
     if (!W.initialized) {
       W.initialized = true;
-      W.selected = g.node;
-      if (W.cw / W.ch < 1.15) { W.cam.z = 2.0; }
-      centerOn(g.node);
+      const g = img(); if (g) W.selected = g.node;
+      W.fitWorld();
     }
   };
   function centerOn(nodeId) {
@@ -77,11 +79,7 @@
     W.cam.x = n.x; W.cam.y = n.y; clampCam();
   }
   W.centerOn = centerOn;
-  W.resetView = function () {
-    const g = img(); if (!g) return;
-    if (W.cw / W.ch < 1.15) { W.cam.z = 2.0; centerOn(g.node); }
-    else { W.cam.z = 1; W.cam.x = IMG_W / 2; W.cam.y = IMG_H / 2; clampCam(); }
-  };
+  W.resetView = function () { W.fitWorld(); };
 
   function scale() { return W.base * W.cam.z; }
   function clampCam() {
@@ -105,17 +103,20 @@
 
   function onDown(e) {
     if (!W.canvas) return;
-    W.canvas.setPointerCapture && W.canvas.setPointerCapture(e.pointerId);
+    if (e.button != null && e.button !== 0) return;
+    try { W.canvas.setPointerCapture && W.canvas.setPointerCapture(e.pointerId); } catch (err) { }
     const r = W.canvas.getBoundingClientRect();
-    W.pointers.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    W.pointers.set(e.pointerId, { x: sx, y: sy });
     if (W.pointers.size === 2) {
       const pts = [...W.pointers.values()];
       W.pinch = { dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), z: W.cam.z };
       W.drag = null;
+      W.suppressUntil = performance.now() + 180;
       return;
     }
-    const sx = e.clientX - r.left, sy = e.clientY - r.top;
-    W.drag = { sx, sy, camX: W.cam.x, camY: W.cam.y, moved: false, node: hitNode(sx, sy) };
+    if (W.pointers.size > 1) return;
+    W.drag = { id: e.pointerId, sx, sy, camX: W.cam.x, camY: W.cam.y, moved: false, t: e.pointerType || 'mouse', node: hitNode(sx, sy) };
   }
   function onMove(e) {
     if (!W.pointers.has(e.pointerId)) return;
@@ -128,21 +129,33 @@
       if (W.pinch.dist > 10) { W.cam.z = DS.clamp(W.pinch.z * (d / W.pinch.dist), 1, 3.2); clampCam(); }
       return;
     }
-    if (!W.drag) return;
-    const dx = sx - W.drag.sx, dy = sy - W.drag.sy;
-    if (!W.drag.moved && Math.hypot(dx, dy) > 7) W.drag.moved = true;
-    if (W.drag.moved) {
+    const dr = W.drag; if (!dr || dr.id !== e.pointerId) return;
+    const dx = sx - dr.sx, dy = sy - dr.sy;
+    if (!dr.moved) {
+      const th = dr.t === 'touch' ? 12 : 10;
+      if (Math.hypot(dx, dy) > th) { dr.moved = true; W.stats.drags++; } else return;
+    }
+    if (dr.moved) {
       const s = scale();
-      W.cam.x = W.drag.camX - dx / s; W.cam.y = W.drag.camY - dy / s;
+      W.cam.x = dr.camX - dx / s; W.cam.y = dr.camY - dy / s;
+      W.stats.panPx = Math.round(Math.hypot(dx, dy));
       clampCam();
     }
   }
-  function onUp(e) {
+  function onUp(e, cancelled) {
     W.pointers.delete(e.pointerId);
     if (W.pointers.size < 2) W.pinch = null;
-    if (!W.drag) return;
-    const dr = W.drag; W.drag = null;
-    if (dr.moved) return;
+    const dr = W.drag; if (!dr || dr.id !== e.pointerId) return;
+    W.drag = null;
+    try { if (W.canvas.hasPointerCapture && W.canvas.hasPointerCapture(e.pointerId)) W.canvas.releasePointerCapture(e.pointerId); } catch (err) { }
+    if (cancelled || dr.moved) {
+      // 드래그(팬)였으면 도시 선택·출발을 절대 실행하지 않는다
+      W.suppressUntil = performance.now() + 180;
+      if (cancelled) W.stats.suppressed++;
+      return;
+    }
+    if (performance.now() < W.suppressUntil) { W.stats.suppressed++; return; }
+    W.stats.taps++;
     if (dr.node) {
       W.select(dr.node.id);
     } else {
@@ -151,7 +164,7 @@
     }
   }
   W.select = function (id) {
-    W.selected = id;
+    W.selected = id; W.stats.selects++;
     if (W.onSelect) W.onSelect(id);
   };
   function zoomAt(sx, sy, factor) {
@@ -443,7 +456,7 @@
         patrolZonePath(ctx, r);
       }
       const over = s < W.base * 1.22;
-      ctx.globalAlpha = dazed ? 0.2 : (over ? 0.5 : 1);
+      ctx.globalAlpha = dazed ? 0.2 : (over ? (s < 0.42 ? 0.28 : 0.5) : 1);
       ctx.strokeStyle = r.near ? 'rgba(255, 110, 70, .55)' : 'rgba(222, 82, 52, .30)';
       ctx.lineWidth = (r.near ? 8 : (over ? 3.2 : 5.5)) / s;
       ctx.setLineDash([9 / s, 7 / s]); ctx.lineDashOffset = -(W.time * 16) / s;
@@ -480,6 +493,15 @@
     ctx.save();
     if (dazed) ctx.globalAlpha = 0.42;
     if (overview) {
+      // 초소형 화면(모바일 fit)에서는 순찰대를 작은 점으로만 표시해 거점 이름표와 겹치지 않게
+      if (sc < 0.42) {
+        ctx.globalAlpha *= isBoss ? 0.9 : 0.62;
+        const rr = isBoss ? 4.6 : 2.7;
+        ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, Math.PI * 2);
+        ctx.fillStyle = isBoss ? 'rgba(255,120,70,.95)' : 'rgba(236,104,72,.85)'; ctx.fill();
+        if (isBoss) { ctx.strokeStyle = 'rgba(255,196,110,.9)'; ctx.lineWidth = 1.4; ctx.stroke(); }
+        ctx.restore(); return;
+      }
       const k = DS.clamp((sc - (W.base || 0.66) * 0.72) / ((W.base || 0.66) * 0.5), 0, 1);
       const R2 = R * (isBoss ? 0.85 : 0.62);
       ctx.globalAlpha *= isBoss ? 0.7 : (0.46 + 0.2 * k);
@@ -613,59 +635,100 @@
   function drawNode(ctx, n, g) {
     const p = w2s(n.x, n.y);
     if (p.x < -40 || p.y < -40 || p.x > W.cw + 40 || p.y > W.ch + 40) return;
+    const k = DS.clamp(scale() / 0.62, 0.55, 1); // v6: 작은 화면(모바일 fit)에서는 거점 마커를 축소해 겹침을 줄인다
     const visited = g.visited.includes(n.id);
     const isSel = W.selected === n.id;
     const isCur = g.node === n.id && !g.travel;
     const reg = DS.REGIONS[n.region];
-    const r = isSel ? 16 : (visited ? 14 : 12);
+    const r = (isSel ? 16 : (visited ? 14 : 12)) * k;
     let alpha = visited ? 1 : 0.72;
     if (!isSel && W.selected) alpha *= visited ? 0.8 : 0.62;
     ctx.save(); ctx.globalAlpha = alpha;
     // 현재 위치 맥동
     if (isCur) {
       const pulse = (W.time % 1.6) / 1.6;
-      ctx.strokeStyle = 'rgba(245, 210, 130,' + (0.9 - pulse * 0.7) + ')'; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 + pulse * 13, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(245, 210, 130,' + (0.9 - pulse * 0.7) + ')'; ctx.lineWidth = 2.2 * k;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 * k + pulse * 13 * k, 0, Math.PI * 2); ctx.stroke();
     }
     if (isSel) {
-      ctx.strokeStyle = '#ffe6a6'; ctx.lineWidth = 2.4; ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.arc(p.x, p.y, r + 8, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = '#ffe6a6'; ctx.lineWidth = 2.4 * k; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 8 * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     }
     // 그림자
-    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + r + 3, r * 0.8, 4, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + r + 3 * k, r * 0.8, 4 * k, 0, 0, 7); ctx.fill();
     // 원형 배지
     ctx.fillStyle = reg.color; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = visited ? '#f3d998' : 'rgba(240,225,190,.5)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = visited ? '#f3d998' : 'rgba(240,225,190,.5)'; ctx.lineWidth = Math.max(1.2, 2 * k); ctx.stroke();
     // 기와집 글리프
     ctx.fillStyle = visited ? '#fff3d6' : 'rgba(255,243,214,.65)';
-    const k = r / 14;
+    const s = r / 14;
     ctx.beginPath();
-    ctx.moveTo(p.x - 8 * k, p.y - 1 * k); ctx.lineTo(p.x, p.y - 8 * k); ctx.lineTo(p.x + 8 * k, p.y - 1 * k);
-    ctx.lineTo(p.x + 5 * k, p.y - 1 * k); ctx.lineTo(p.x + 5 * k, p.y + 6 * k); ctx.lineTo(p.x - 5 * k, p.y + 6 * k);
-    ctx.lineTo(p.x - 5 * k, p.y - 1 * k); ctx.closePath(); ctx.fill();
+    ctx.moveTo(p.x - 8 * s, p.y - 1 * s); ctx.lineTo(p.x, p.y - 8 * s); ctx.lineTo(p.x + 8 * s, p.y - 1 * s);
+    ctx.lineTo(p.x + 5 * s, p.y - 1 * s); ctx.lineTo(p.x + 5 * s, p.y + 6 * s); ctx.lineTo(p.x - 5 * s, p.y + 6 * s);
+    ctx.lineTo(p.x - 5 * s, p.y - 1 * s); ctx.closePath(); ctx.fill();
     // 수도 표시
-    if (n.capital) { ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(p.x, p.y - r - 5, 3, 0, 7); ctx.fill(); }
+    if (n.capital) { ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(p.x, p.y - r - 4 * k, 2.6 * k, 0, 7); ctx.fill(); }
     // 보스 배지
     const boss = DS.NODE_BOSS[n.id];
     if (boss) {
       const cleared = !!g.bossClears[boss.id];
-      const bx = p.x + r * 0.82, by = p.y - r * 0.82, br = 8;
+      const bx = p.x + r * 0.82, by = p.y - r * 0.82, br = Math.max(5, 8 * k);
       ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2);
-      ctx.fillStyle = cleared ? '#2f7a63' : '#8f2f22'; ctx.fill(); ctx.strokeStyle = cleared ? '#9ff0c8' : '#ffb49e'; ctx.lineWidth = 1.6; ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = cleared ? '#2f7a63' : '#8f2f22'; ctx.fill(); ctx.strokeStyle = cleared ? '#9ff0c8' : '#ffb49e'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold ' + Math.max(7, Math.round(9 * k)) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(cleared ? '✓' : '!', bx, by + 0.5);
     }
-    // 이름표
-    ctx.font = (isSel ? 'bold 13px' : 'bold 12px') + ' "Noto Sans KR", system-ui, sans-serif';
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(n.name).width + 14, th = 19;
-    const lx = p.x - tw / 2, ly = p.y + r + 6;
-    ctx.beginPath(); roundRect(ctx, lx, ly, tw, th, 6);
-    ctx.fillStyle = isSel ? '#f1cf86' : 'rgba(12, 24, 26, .84)'; ctx.fill();
-    ctx.strokeStyle = isSel ? '#fff1c9' : 'rgba(243, 217, 152, .35)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = isSel ? '#2a1f0e' : '#f6ead0';
-    ctx.fillText(n.name, lx + 7, ly + th / 2 + 0.5);
     ctx.restore();
+  }
+  // v6: 거점 이름표 — 화면 좌표에서 서로 겹치지 않게 빈 자리를 골라 배치
+  function drawNodeLabels(ctx, g) {
+    const sc = scale();
+    const k = DS.clamp(sc / 0.62, 0.55, 1);
+    const placed = [];
+    const markers = DS.NODES.map(n => { const p = w2s(n.x, n.y); const r = (W.selected === n.id ? 16 : (g.visited.includes(n.id) ? 14 : 12)) * k; return { n, x: p.x, y: p.y, r }; });
+    function free(r) {
+      if (r.x < 1 || r.y < 1 || r.x + r.w > W.cw - 1 || r.y + r.h > W.ch - 1) return false;
+      for (const p of placed) if (r.x < p.x + p.w + 1 && r.x + r.w + 1 > p.x && r.y < p.y + p.h + 1 && r.y + r.h + 1 > p.y) return false;
+      for (const m of markers) if (r.x < m.x + m.r + 1 && r.x + r.w > m.x - m.r - 1 && r.y < m.y + m.r + 1 && r.y + r.h > m.y - m.r - 1) return false;
+      return true;
+    }
+    for (const m of markers) {
+      const n = m.n;
+      if (m.x < -40 || m.y < -40 || m.x > W.cw + 40 || m.y > W.ch + 40) continue;
+      const isSel = W.selected === n.id;
+      const visited = g.visited.includes(n.id);
+      ctx.font = (isSel ? 'bold ' : 'bold ') + (isSel ? 12.5 : 11.5) + 'px "Noto Sans KR", system-ui, sans-serif';
+      const tw = Math.ceil(ctx.measureText(n.name).width) + 12, th = 17;
+      const cands = [
+        [m.x - tw / 2, m.y + m.r + 3],            // 아래
+        [m.x + m.r + 3, m.y - th / 2],             // 오른쪽
+        [m.x - m.r - 3 - tw, m.y - th / 2],        // 왼쪽
+        [m.x - tw / 2, m.y - m.r - 3 - th],        // 위
+        [m.x - tw / 2, m.y + m.r + th + 5],
+        [m.x + m.r + 3, m.y - th - 2],
+        [m.x + m.r + 3, m.y + 2],
+        [m.x - m.r - 3 - tw, m.y - th - 2],
+        [m.x - m.r - 3 - tw, m.y + 2]
+      ];
+      let bx = cands[0][0], by = cands[0][1], found = false;
+      for (const c of cands) {
+        const r = { x: c[0], y: c[1], w: tw, h: th };
+        if (free(r)) { bx = r.x; by = r.y; found = true; break; }
+      }
+      if (!found) { bx = DS.clamp(cands[0][0], 2, W.cw - tw - 2); by = DS.clamp(cands[0][1], 2, W.ch - th - 2); }
+      placed.push({ x: bx, y: by, w: tw, h: th });
+      ctx.save();
+      let alpha = visited ? 1 : 0.78;
+      if (!isSel && W.selected) alpha *= visited ? 0.86 : 0.7;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath(); roundRect(ctx, bx, by, tw, th, 6);
+      ctx.fillStyle = isSel ? '#f1cf86' : 'rgba(12, 24, 26, .86)'; ctx.fill();
+      ctx.strokeStyle = isSel ? '#fff1c9' : 'rgba(243, 217, 152, .38)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = isSel ? '#2a1f0e' : '#f6ead0';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(n.name, bx + tw / 2, by + th / 2 + 0.6);
+      ctx.restore();
+    }
   }
   function roundRect(ctx, x, y, w, h, r) {
     ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
@@ -742,9 +805,10 @@
     }
     ctx.restore();
 
-    // --- 화면 좌표계: 적군 순찰대 → 거점 → 이동 마커 ---
+    // --- 화면 좌표계: 적군 순찰대 → 거점 → 거점 이름표 → 이동 마커 ---
     for (const r of W.patrols) drawPatrol(ctx, r, g);
     for (const n of DS.NODES) drawNode(ctx, n, g);
+    drawNodeLabels(ctx, g);
     drawTravelMarker(ctx, g);
   };
 

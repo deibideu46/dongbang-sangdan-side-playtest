@@ -28,6 +28,7 @@
     const btns = cfg.buttons || [{ label: '확인', act: 'dialog-close' }];
     $('dialogBtns').innerHTML = btns.map((b, i) => '<button class="btn ' + (b.cls || 'alt') + '" data-act="' + (b.act || 'dialog-close') + '" data-a="' + (b.arg != null ? esc(b.arg) : i) + '" data-i="' + i + '">' + esc(b.label) + '</button>').join('');
     $('dialog').classList.remove('hidden');
+    $('dialog').setAttribute('data-kind', cfg.kind || '');
   };
   DS.ui.closeDialog = function () { $('dialog').classList.add('hidden'); UI.dialogCfg = null; };
 
@@ -539,13 +540,23 @@
   /* ---------- v5 필드 화면 · 시설 드로어 ---------- */
   function renderFieldHud() {
     const g = DS.g; if (!g) return;
+    if (DS.field) DS.field._ins = null; // HUD 텍스트 변화로 상단 여백이 달라질 수 있어 재계산
     const node = DS.NODE[g.node]; const reg = DS.REGIONS[node.region];
     const rp = $('fieldRegion'), fn = $('fieldNode'), fs = $('fieldSub'), mb = $('fieldMiniBtn');
     if (rp) { rp.className = 'region-pill r-' + node.region; rp.textContent = reg.name; }
     if (fn) fn.textContent = node.name;
     if (fs) fs.textContent = '권장 Lv.' + node.reqLv + ' · 몬스터 무리 ' + (DS.field && DS.field.packs ? DS.field.packs.length : 11) + ' · 보스 소굴';
     if (mb) mb.textContent = '소지도 ' + (DS.field && DS.field.minimapOn !== false ? 'ON' : 'OFF');
+    const F = DS.field;
+    if (F) {
+      document.querySelectorAll('#scr-field [data-act="field-view"]').forEach(b => {
+        const on = b.getAttribute('data-a') === F.view;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
   }
+  DS.ui.onFieldView = function () { renderFieldHud(); };
   function closeFieldDrawer(silent) {
     const d = $('fieldDrawer'); if (d) d.classList.add('hidden');
     UI.fieldFac = null; UI.fieldFacTitle = null;
@@ -577,6 +588,8 @@
   DS.acts['field-drawer-close'] = function () { closeFieldDrawer(); return null; };
   DS.acts['field-shop-kind'] = function (ds) { UI.shopKind = ds.a; renderFieldDrawer(); return null; };
   DS.acts['field-minimap'] = function () { DS.field.minimapOn = !DS.field.minimapOn; renderFieldHud(); return DS.field.minimapOn ? '소지도 표시' : '소지도 숨김'; };
+  DS.acts['field-view'] = function (ds) { DS.field.setView(ds.a); return null; };
+  DS.acts['field-zoom'] = function (ds) { DS.field.zoomBy(Number(ds.a) || 1); return null; };
   DS.acts['nav-field'] = function () { UI.closeSheet(); DS.ui.showScreen('field'); return null; };
 
   /* ---------- 전투 시작/종료 ---------- */
@@ -610,20 +623,38 @@
     const enc = res.encounter || null;
     const node = DS.NODE[res.nodeId] || DS.NODE[g.node];
     const b = res.bossId ? DS.BOSS[res.bossId] : null;
+    const kpi = res.kpi || null;
     let title = '', html = '', cls = 'alt';
+    // v6: 패권전식 결과창 — 승패 배너 + KPI 4칸 스트립
+    let kind = res.retreat ? 'retreat' : (res.win ? 'win' : 'lose');
+    let kicker = res.retreat ? 'WITHDRAW' : (res.win ? 'VICTORY' : 'DEFEAT');
+    let head = res.retreat ? '퇴각' : (res.win ? (b ? '토벌 성공' : (enc ? '조우 승리' : '승리!')) : '패배…');
+    let subline = res.retreat ? '전열을 정비해 다시 도전하세요.'
+      : (!res.win ? '부대는 체력을 50% 회복해 ' + esc(DS.NODE[g.node].name) + '으로 돌아왔습니다.' : (b ? esc(b.title + ' ' + b.name) : (enc ? esc(enc.name) : esc(node.name) + ' 사냥터')));
+    const banner = '<div class="res-banner ' + kind + '"><span class="res-kicker">' + kicker + '</span><b class="res-head">' + head + '</b><span class="res-sub">' + subline + '</span></div>';
+    const kpiAlive = kpi ? kpi.alive : null;
+    const kpiCells = [
+      { k: '전리품 은전', v: (out.gold >= 0 ? '+' : '') + DS.fmt(out.gold), c: 'gold' },
+      { k: '경험치', v: (out.exp ? '+' : '') + DS.fmt(out.exp || 0), c: 'jade' },
+      { k: '생존 · 쓰러짐', v: kpi ? (kpi.alive + ' · ' + kpi.fallen) : '-', c: '' },
+      { k: '전술 발동', v: (kpi ? kpi.tacticUses : 0) + '회', c: '' }
+    ];
+    const kpiStrip = '<div class="res-kpi">' + kpiCells.map(c => '<div class="rk ' + c.c + '"><span>' + c.k + '</span><b>' + c.v + '</b></div>').join('') + '</div>' +
+      (kpi && kpi.tacticUses > 0 ? '<div class="res-tactic-note">🎯 전술 ' + kpi.tacticUses + '회 발동 · 추정 피해 절감 +' + DS.fmt(kpi.tacticSaved || 0) + '</div>' : '');
     if (res.retreat) {
-      title = '퇴각'; html = '<div class="small">' + out.text.join('<br>') + '</div>';
+      title = ''; html = banner + kpiStrip + '<div class="small">' + out.text.join('<br>') + '</div>';
     } else if (!res.win) {
-      title = '패배…'; cls = 'red';
-      html = '<div class="small">' + out.text.join('<br>') + '</div><div class="tiny muted" style="margin-top:6px">부대는 체력을 50% 회복해 ' + esc(DS.NODE[g.node].name) + '으로 돌아왔습니다. 여관에서 회복하고 장비·용병을 정비하세요.</div>';
+      title = ''; cls = 'red';
+      html = banner + kpiStrip + '<div class="small">' + out.text.join('<br>') + '</div><div class="tiny muted" style="margin-top:6px">여관에서 회복하고 장비·용병을 정비하세요.</div>';
     } else {
-      title = b ? '토벌 성공 — ' + b.title + ' ' + b.name : (enc ? '조우 승리 — ' + esc(enc.name) : '승리!'); cls = 'jade';
+      title = ''; cls = 'jade';
       const region = DS.REGIONS[enc ? enc.region : node.region] || DS.REGIONS.joseon;
       const chip = b
         ? '<span class="chip">' + region.name + ' · ' + esc(DS.NODE[b.node] ? DS.NODE[b.node].name : node.name) + '</span>'
         : (enc ? '<span class="chip">' + region.name + (enc.mode === 'sea' ? ' 해로' : ' 육로') + ' 조우</span><span class="chip">Lv.' + enc.lv + '</span>'
                : '<span class="chip">' + esc(node.name) + ' 사냥터</span>');
-      html = '<div class="row" style="gap:6px;margin-bottom:6px">' + (b && out.firstClear ? '<span class="chip on">첫 토벌 배지 ✓</span>' : '') + chip + '<span class="chip">' + res.timeSec + '초</span></div>';
+      html = banner + kpiStrip;
+      html += '<div class="row" style="gap:6px;margin-bottom:6px">' + (b && out.firstClear ? '<span class="chip on">첫 토벌 배지 ✓</span>' : '') + chip + '<span class="chip">' + res.timeSec + '초</span></div>';
       html += '<div class="card small" style="line-height:1.7"><b class="goldtxt">획득</b><br>은전 +' + DS.fmt(out.gold) + ' · 경험치 +' + DS.fmt(out.exp) + (out.fame ? ' · 명성 +' + out.fame : '') + '</div>';
       if (out.levelUps && out.levelUps.length) html += '<div class="card gold small"><b class="goldtxt">레벨 상승!</b> ' + out.levelUps.map(esc).join(' · ') + '</div>';
       if (out.items && out.items.length) html += '<div class="card small"><b class="goldtxt">장비 획득</b><br>' + out.items.map(id => { const d = DS.EQUIP[id]; return esc(d.name) + ' <span class="muted">(' + fmtStats(d.stats) + ')</span>'; }).join('<br>') + '<div class="tiny muted" style="margin-top:3px">[장비] 메뉴에서 장착하세요.</div></div>';
@@ -631,16 +662,20 @@
       if (out.goods && out.goods.length) html += '<div class="card small"><b class="goldtxt">특산품 획득</b><br>' + out.goods.map(x => DS.GOOD[x.id].name + ' ×' + x.qty).join(', ') + '</div>';
       if (out.text && out.text.length) html += '<div class="tiny muted" style="margin-top:4px">' + out.text.map(esc).join('<br>') + '</div>';
       if (b) html += '<div class="tiny muted" style="margin-top:5px">도감 · 보스 기록에 "' + esc(b.name) + '"을(를) 새겼습니다.' + (out.firstClear ? '' : ' (재도전 보상은 줄어듭니다)') + '</div>';
-      if (out.ending) { title = '천하의 바다를 열다 — 남해의 해신 격파!'; html = '<div class="card gold small" style="margin-bottom:6px">조선·일본·중국 17개 거점을 잇는 거대한 상단이 되었습니다. 광주의 남해용왕을 꺾고, 이제 동방의 모든 항구가 당신의 이름을 부릅니다.</div>' + html; }
+      if (out.ending) {
+        const rest = html.replace(banner, '').replace(kpiStrip, '');
+        html = '<div class="res-banner win"><span class="res-kicker">FINALE</span><b class="res-head">천하의 바다를 열다</b><span class="res-sub">남해의 해신 격파!</span></div>' + kpiStrip +
+          '<div class="card gold small" style="margin-bottom:6px">조선·일본·중국 17개 거점을 잇는 거대한 상단이 되었습니다. 광주의 남해용왕을 꺾고, 이제 동방의 모든 항구가 당신의 이름을 부릅니다.</div>' + rest;
+      }
     }
     let btns;
     const fromField = (enc && enc.field) || DS.field.pendingReturn === 'field';
-    if (enc && enc.field) btns = [{ label: '필드로 돌아가기', act: 'field-return', cls: (res.win ? 'jade' : 'alt') }];
+    if (enc && enc.field) btns = [{ label: '필드 복귀', act: 'field-return', cls: (res.win ? 'jade' : 'alt') }];
     else if (enc && res.retreat) btns = [{ label: '지도로 돌아가기', act: 'enc-retreat-return', cls: 'alt' }];
     else if (enc && res.win) btns = [{ label: '이동 재개', act: 'enc-resume', cls: 'jade' }];
-    else if (fromField) btns = [{ label: '필드로 돌아가기', act: 'battle-return', cls: (res.win ? 'jade' : 'alt') }];
+    else if (fromField) btns = [{ label: '필드 복귀', act: 'battle-return', cls: (res.win ? 'jade' : 'alt') }];
     else btns = [{ label: '마을로 돌아가기', act: 'battle-return', cls: cls === 'alt' ? 'alt' : cls }];
-    DS.ui.dialog({ title, html, buttons: btns });
+    DS.ui.dialog({ title: title, html: html, buttons: btns, kind: 'result' });
     DS.ui.saveAuto();
   };
 
@@ -756,6 +791,7 @@
 
   /* ---------- 월드/마을 액션 ---------- */
   DS.acts['node-select'] = function (ds) { DS.world.select(ds.a); };
+  DS.acts['zoom-fit'] = function () { DS.world.fitWorld(); };
   DS.acts['zoom-in'] = function () { DS.world.zoomBy(1.25); };
   DS.acts['zoom-out'] = function () { DS.world.zoomBy(1 / 1.25); };
   DS.acts['zoom-center'] = function () {
@@ -845,6 +881,8 @@
   DS.acts['b-select-none'] = function () { DS.battle.cmdSelectNone(); };
   DS.acts['b-gather'] = function () { DS.battle.cmdGather(); };
   DS.acts['b-skill'] = function (ds) { DS.battle.cmdSkill(ds.a); };
+  DS.acts['b-tactic'] = function (ds) { DS.battle.cmdTactic(ds.a); };
+  DS.acts['b-result'] = function () { DS.battle.cmdResult(); };
   DS.acts['b-item'] = function (ds) { DS.battle.cmdPotion(ds.a); };
   DS.acts['b-retreat'] = function () {
     DS.ui.dialog({ title: '전투에서 퇴각', html: '<div class="small">전투에서 물러나 마을로 돌아갈까요? 보상은 없습니다.</div>', buttons: [{ label: '퇴각', act: 'b-retreat-confirm', cls: 'red' }, { label: '계속 싸운다', act: 'dialog-close', cls: 'alt' }] });
