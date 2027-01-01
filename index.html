@@ -48,6 +48,31 @@
       <aside id="worldPanel" class="panel"></aside>
     </section>
 
+    <section id="scr-field" class="screen">
+      <div class="field-wrap">
+        <canvas id="fieldCanvas"></canvas>
+        <div class="field-top">
+          <div class="field-loc"><span id="fieldRegion" class="region-pill r-joseon">조선</span><b id="fieldNode">한양</b><span id="fieldSub" class="field-sub">직접 걸어 다니는 거점</span></div>
+          <div class="field-topbtns">
+            <button class="fbtn" data-act="go-world">← 세계지도</button>
+            <button class="fbtn" data-act="field-minimap" id="fieldMiniBtn">소지도 ON</button>
+          </div>
+        </div>
+        <div class="field-pad" id="fieldPad" aria-label="이동 패드">
+          <button data-a="up" aria-label="위">▲</button>
+          <button data-a="left" aria-label="왼쪽">◀</button>
+          <button data-a="right" aria-label="오른쪽">▶</button>
+          <button data-a="down" aria-label="아래">▼</button>
+        </div>
+        <div class="field-hint" id="fieldHint">WASD·방향키·터치로 이동 · 시설에 닿으면 열립니다</div>
+        <aside id="fieldDrawer" class="hidden">
+          <div class="fd-head"><b id="fdTitle">교역소</b><button class="icon-btn" data-act="field-drawer-close" aria-label="닫기">✕</button></div>
+          <div class="fd-tabs" id="fdTabs"></div>
+          <div class="fd-body" id="fdBody"></div>
+        </aside>
+      </div>
+    </section>
+
     <section id="scr-village" class="screen">
       <div class="village-scene" id="villageScene">
         <img id="villageImg" alt="마을 풍경" src="img/village_joseon.jpg">
@@ -87,8 +112,8 @@
   </main>
 
   <nav id="bottomNav">
-    <button data-act="nav-world" id="navWorld">지도</button>
-    <button data-act="nav-village" id="navVillage">마을</button>
+    <button data-act="nav-field" id="navField">필드</button>
+    <button data-act="nav-world" id="navWorld">세계지도</button>
     <button data-act="nav-merc" id="navMerc">용병</button>
     <button data-act="nav-inv" id="navInv">장비</button>
     <button data-act="nav-codex" id="navCodex">도감</button>
@@ -116,10 +141,11 @@
         <h1>동방상단</h1>
         <p class="title-sub">조선 · 일본 · 중국을 잇는 바닷길 무역과 보스의 기록</p>
         <ul class="title-points">
-          <li>17개 거점 · 3국 통합 월드맵 — 육로와 해로를 따라 배와 마차가 달린다</li>
+          <li>17개 거점 · 3국 통합 세계지도 — 육로와 해로를 따라 배와 마차가 달린다</li>
+          <li>거점마다 넓은 필드를 직접 걸어 다니며 시설 이용 · 몬스터 무리 · 보스 소굴 탐험 (우상단 소지도)</li>
           <li>이동 중 실시간 적군 조우 — 순찰대와 맞닥뜨리면 우회·도주하거나 곧장 전투</li>
           <li>거점마다 고유한 보스 17 — 패턴을 읽고 실시간 전투로 토벌</li>
-          <li>도시별 시세가 다른 16종 특산품 — 사고팔고 옮기며 차익을 남긴다</li>
+          <li>주산지에서 싸게 사 국경 너머로 팔면 확실한 흑자 — 16종 특산품 시세 차익</li>
           <li>용병 8계열 · 3단계 전직, 장비 · 생산시설 · 도감 · 퀘스트</li>
         </ul>
       </div>
@@ -135,6 +161,7 @@
 <script src="js/audio.js"></script>
 <script src="js/world.js"></script>
 <script src="js/battle.js"></script>
+<script src="js/field.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/sheets.js"></script>
 <script src="js/main.js"></script>

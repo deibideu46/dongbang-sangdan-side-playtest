@@ -30,6 +30,10 @@
         DS.world.draw();
         updateTravelUi();
       }
+      if (DS.ui && DS.ui.screen === 'field' && DS.field && DS.field.ready) {
+        DS.field.tick(dt);
+        DS.field.draw();
+      }
       if (DS.battle && DS.battle.active) DS.battle.frame(t);
       const g = DS.g;
       if (g && DS.ui.screen !== 'battle' && DS.ui.screen !== 'title') {

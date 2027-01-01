@@ -23,7 +23,7 @@
       node: 'hanyang', visited: ['hanyang'],
       party: [],
       mercs: {}, nextMercId: 1,
-      inv: { goods: {}, mats: {}, potions: { p_heal_s: 3, p_mp: 1 }, equips: [], uidSeq: 1 },
+      inv: { goods: {}, cost: {}, mats: {}, potions: { p_heal_s: 3, p_mp: 1 }, equips: [], uidSeq: 1 },
       warehouse: { goods: {}, mats: {}, equips: [] },
       market: {}, marketTimer: 0,
       fac: {},
@@ -36,6 +36,7 @@
       flags: {},
       settings: { sound: true, autoBattle: false, speed: 1 },
       travel: null, encounter: null, encounterCd: 0,
+      fieldPos: null,
       savedAt: 0
     };
     for (const n of DS.NODES) {
@@ -97,15 +98,17 @@
     const b = equipBonus(st, h.equip);
     const str = h.stats.str + b.str, agi = h.stats.agi + b.agi, vit = h.stats.vit + b.vit, int = h.stats.int + b.int;
     const magic = cls.atkKind === 'magic';
-    const maxHp = Math.round(96 + vit * 12 + h.lv * 14 + b.hp);
-    const maxMp = Math.round(30 + int * 6 + h.lv * 4 + b.mp);
-    const atk = Math.round(8 + (magic ? int * 1.7 : str * 1.6) + h.lv * 1.8 + b.atk);
-    const def = Math.round(4 + vit * 0.9 + h.lv * 0.8 + b.def);
+    // v5: 대장(주인공)은 레벨당 성장이 용병보다 두드러진다 (Lv.1→Lv.20 공격 +57, 체력 +342)
+    const maxHp = Math.round(104 + vit * 12 + h.lv * 18 + b.hp);
+    const maxMp = Math.round(30 + int * 6 + h.lv * 5 + b.mp);
+    const atk = Math.round(10 + (magic ? int * 1.7 : str * 1.7) + h.lv * 3.0 + b.atk);
+    const def = Math.round(4 + vit * 0.9 + h.lv * 1.2 + b.def);
     const aspd = Math.round((0.85 + agi * 0.012 + b.aspd) * 100) / 100;
     const move = Math.round(104 + agi * 0.5 + b.move);
     const range = cls.atkKind === 'ranged' ? 230 : cls.atkKind === 'magic' ? 212 : 44;
     const skills = cls.skills.slice();
-    return { str, agi, vit, int, maxHp, maxMp, atk, def, aspd, move, range, atkKind: cls.atkKind, skills, magic };
+    const command = Math.round((0.008 + h.lv * 0.012) * 100) / 100; // 아군 전체 지휘 보너스 (Lv.1 +2% → Lv.20 +24%)
+    return { str, agi, vit, int, maxHp, maxMp, atk, def, aspd, move, range, atkKind: cls.atkKind, skills, magic, command };
   };
   DS.spendStat = function (st, key) {
     if (st.hero.statPoints <= 0 || !(key in st.hero.stats)) return false;
@@ -225,20 +228,27 @@
   };
   DS.rosterCount = function (st) { return Object.keys(st.mercs).length; };
 
-  /* ---------- 시장 ---------- */
+  /* ---------- 시장 (v5: 주산지 매입 → 국내 +24~38% · 국경 +72~113%, 비주산지 재판매 -3% 이하) ---------- */
+  DS.marketFluct = function (st, nodeId, gid) {
+    const mk = st.market[nodeId] && st.market[nodeId][gid] ? st.market[nodeId][gid] : null;
+    return DS.clamp(mk ? mk.m : 1, DS.TRADE.fluctMin, DS.TRADE.fluctMax);
+  };
   DS.marketMult = function (st, nodeId, gid) {
     const g = DS.GOOD[gid]; if (!g) return 1;
-    const mm = st.market[nodeId] && st.market[nodeId][gid] ? st.market[nodeId][gid].m : 1;
-    return DS.MUL[nodeId][gid] * mm;
+    return DS.MUL[nodeId][gid] * DS.marketFluct(st, nodeId, gid);
+  };
+  DS.buyMult = function (st, nodeId, gid) {
+    const g = DS.GOOD[gid]; if (!g) return 1;
+    return DS.BUYF[nodeId][gid] * DS.marketFluct(st, nodeId, gid);
   };
   DS.tradeBonus = function (st) { const cls = DS.HERO_CLASSES[st.heroClass]; return (cls && cls.tradeBonus) || 0; };
   DS.buyPrice = function (st, nodeId, gid) {
     const g = DS.GOOD[gid];
-    return Math.max(1, Math.round(g.base * DS.marketMult(st, nodeId, gid)));
+    return Math.max(1, Math.round(g.base * DS.buyMult(st, nodeId, gid) * (1 - DS.tradeBonus(st) * 0.5)));
   };
   DS.sellPrice = function (st, nodeId, gid) {
     const g = DS.GOOD[gid];
-    return Math.max(1, Math.round(g.base * DS.marketMult(st, nodeId, gid) * 0.86 * (1 + DS.tradeBonus(st))));
+    return Math.max(1, Math.round(g.base * DS.MUL[nodeId][gid] * DS.TRADE.spread * DS.marketFluct(st, nodeId, gid) * (1 + DS.tradeBonus(st))));
   };
   DS.bestSell = function (st, gid, excludeNode) {
     let best = null;
@@ -258,22 +268,60 @@
     }
     return best;
   };
+  // 현재 도시에서 그 물품을 사서 팔면 가장 이득인 도시와 차익 (단위: 1개당 순이익·수익률)
+  DS.bestRoute = function (st, fromNodeId, gid) {
+    const g = DS.GOOD[gid]; if (!g) return null;
+    const buy = DS.buyPrice(st, fromNodeId, gid);
+    let best = null;
+    for (const n of DS.NODES) {
+      if (n.id === fromNodeId) continue;
+      const sp = DS.sellPrice(st, n.id, gid);
+      const profit = sp - buy, pct = Math.round(profit / buy * 100);
+      if (!best || profit > best.profit) best = { node: n, sell: sp, buy, profit, pct, foreign: n.region !== DS.NODE[fromNodeId].region };
+    }
+    return best;
+  };
+  // 같은 도시에서 되팔 때의 손익 (어뷰징 방지 확인용)
+  DS.sameCitySpread = function (st, nodeId, gid) {
+    const b = DS.buyPrice(st, nodeId, gid), s = DS.sellPrice(st, nodeId, gid);
+    return { buy: b, sell: s, profit: s - b, pct: Math.round((s - b) / b * 100) };
+  };
+  /* 매입 원가 기준(cost basis) — 보유 물품의 예상 순손익 계산용 */
+  DS.addGoods = function (st, gid, qty, unitCost) {
+    if (!qty) return;
+    st.inv.goods[gid] = (st.inv.goods[gid] || 0) + qty;
+    const cost = unitCost == null ? DS.buyPrice(st, DS.GOOD[gid].origin, gid) : unitCost;
+    const c = st.inv.cost[gid] || { qty: 0, total: 0 };
+    c.qty += qty; c.total += cost * qty; st.inv.cost[gid] = c;
+  };
+  DS.removeGoodsBasis = function (st, gid, qty) {
+    const c = st.inv.cost[gid]; if (!c || c.qty <= 0) return;
+    const outQty = Math.min(qty, c.qty);
+    c.total -= c.total * (outQty / c.qty); c.qty -= outQty;
+    if (c.qty <= 0) delete st.inv.cost[gid];
+  };
+  DS.holdProfit = function (st, nodeId, gid) {
+    const qty = st.inv.goods[gid] || 0; if (qty <= 0) return null;
+    const sell = DS.sellPrice(st, nodeId, gid);
+    const c = st.inv.cost[gid];
+    const basis = c && c.qty > 0 ? Math.round(c.total * (qty / c.qty)) : qty * DS.buyPrice(st, DS.GOOD[gid].origin, gid);
+    const revenue = sell * qty;
+    return { qty, sell, revenue, basis, net: revenue - basis, pct: basis > 0 ? Math.round((revenue - basis) / basis * 100) : 0 };
+  };
   DS.recordDeal = function (st, deal) {
     st.trade.deals.unshift(Object.assign({ ts: Date.now() }, deal));
     if (st.trade.deals.length > 60) st.trade.deals.length = 60;
   };
   DS.buyGood = function (st, nodeId, gid, qty) {
     const g = DS.GOOD[gid]; if (!g) return { ok: false, msg: '없는 물품입니다.' };
-    const price = DS.buyPrice(st, nodeId, gid);
     let bought = 0, spent = 0;
     for (let i = 0; i < qty; i++) {
+      const price = DS.buyPrice(st, nodeId, gid);
       if (st.gold < price) break;
       const cap = DS.capacity(st);
       if (DS.cargoWeight(st) + g.weight > cap) break;
       st.gold -= price; spent += price;
-      st.inv.goods[gid] = (st.inv.goods[gid] || 0) + 1; bought++;
-      // 구매로 인해 물자가 줄어 시세 상승
-      const mk = st.market[nodeId][gid]; mk.m = Math.min(1.9, mk.m * 1.012); mk.t = 1;
+      DS.addGoods(st, gid, 1, price); bought++;
     }
     if (!bought) {
       const cap = DS.capacity(st);
@@ -293,8 +341,8 @@
       if ((st.inv.goods[gid] || 0) <= 0) break;
       const price = DS.sellPrice(st, nodeId, gid);
       st.inv.goods[gid]--; if (st.inv.goods[gid] <= 0) delete st.inv.goods[gid];
+      DS.removeGoodsBasis(st, gid, 1);
       st.gold += price; revenue += price; sold++;
-      const mk = st.market[nodeId][gid]; mk.m = Math.max(0.55, mk.m * 0.991); mk.t = -1;
     }
     if (!sold) return { ok: false, msg: g.name + '이(가) 없습니다.' };
     st.stats.soldTotal += sold;
@@ -310,15 +358,15 @@
     let ticks = 0;
     while (st.marketTimer >= period) { st.marketTimer -= period; ticks++; if (ticks > 20) break; }
     if (!ticks) return false;
+    const t = Date.now() / 1000;
     for (const n of DS.NODES) {
       for (const g of DS.GOODS) {
         const mk = st.market[n.id][g.id];
         const before = mk.m;
-        // 평균으로 회귀 + 완만한 변동
-        const drift = (1 - before) * 0.08;
-        const noise = (Math.sin((Date.now() / 1000) + n.x * 0.13 + g.base * 0.7 + (st.trade.deals.length || 0)) * 0.025) + (((n.x + g.base * 3 + Math.floor(Date.now() / 30000)) % 7) - 3) * 0.004;
-        mk.m = DS.clamp(before + drift + noise, 0.55, 1.75);
-        mk.t = mk.m > before + 0.001 ? 1 : mk.m < before - 0.001 ? -1 : 0;
+        // ±2% 안에서만 완만하게 출렁인다 (거래로 인한 영구 시세 붕괴 없음)
+        const target = 1 + 0.015 * Math.sin(t * 0.09 + n.x * 0.021 + g.base * 0.013) + 0.004 * Math.sin(t * 0.23 + n.y * 0.017 + g.base * 0.05);
+        mk.m = DS.clamp(Math.round((before + (target - before) * 0.35) * 10000) / 10000, DS.TRADE.fluctMin, DS.TRADE.fluctMax);
+        mk.t = mk.m > before + 0.0005 ? 1 : mk.m < before - 0.0005 ? -1 : 0;
       }
     }
     return true;
@@ -378,6 +426,7 @@
   DS.depositGood = function (st, gid, qty) {
     const have = st.inv.goods[gid] || 0; qty = Math.min(qty, have); if (qty <= 0) return { ok: false, msg: '물품이 없습니다.' };
     st.inv.goods[gid] -= qty; if (st.inv.goods[gid] <= 0) delete st.inv.goods[gid];
+    DS.removeGoodsBasis(st, gid, qty);
     st.warehouse.goods[gid] = (st.warehouse.goods[gid] || 0) + qty;
     return { ok: true, msg: DS.GOOD[gid].name + ' ' + qty + '개를 창고에 보관했습니다.' };
   };
@@ -388,7 +437,7 @@
     const can = Math.max(0, Math.min(qty, Math.floor((cap - cur) / w)));
     if (!can) return { ok: false, msg: '운송 한도가 가득 찼습니다.' };
     st.warehouse.goods[gid] -= can; if (st.warehouse.goods[gid] <= 0) delete st.warehouse.goods[gid];
-    st.inv.goods[gid] = (st.inv.goods[gid] || 0) + can;
+    DS.addGoods(st, gid, can);
     return { ok: true, msg: DS.GOOD[gid].name + ' ' + can + '개를 꺼냈습니다.' };
   };
   DS.depositEquip = function (st, uid) {
@@ -607,12 +656,19 @@
     st.flags = st.flags || {};
     st.settings = Object.assign({ sound: true, autoBattle: false, speed: 1 }, st.settings || {});
     st.warehouse = Object.assign({ goods: {}, mats: {}, equips: [] }, st.warehouse || {});
-    st.inv.potions = st.inv.potions || {}; st.inv.mats = st.inv.mats || {};
+    st.inv.potions = st.inv.potions || {}; st.inv.mats = st.inv.mats || {}; st.inv.cost = st.inv.cost || {};
+    st.fieldPos = st.fieldPos || null;
     st.hero.equip = st.hero.equip || {}; for (const k of SLOTS) st.hero.equip[k] = st.hero.equip[k] || null;
     for (const id in st.mercs) { const m = st.mercs[id]; m.equip = m.equip || {}; for (const k of SLOTS) m.equip[k] = m.equip[k] || null; if (m.active == null) m.active = true; }
     for (const n of DS.NODES) {
       st.market[n.id] = st.market[n.id] || {};
-      for (const g of DS.GOODS) if (!st.market[n.id][g.id]) st.market[n.id][g.id] = { m: 1, t: 0 };
+      for (const g of DS.GOODS) {
+        if (!st.market[n.id][g.id]) st.market[n.id][g.id] = { m: 1, t: 0 };
+        // v4까지 거래 충격으로 눌렸던 시세(0.55~1.9)를 v5 변동 범위로 정규화
+        st.market[n.id][g.id].m = DS.clamp(Number(st.market[n.id][g.id].m) || 1, DS.TRADE.fluctMin, DS.TRADE.fluctMax);
+      }
+      // 구세이브 보유 물품 원가 기준 보강
+      for (const gid in st.inv.goods) { if (st.inv.goods[gid] > 0 && !st.inv.cost[gid]) st.inv.cost[gid] = { qty: st.inv.goods[gid], total: st.inv.goods[gid] * DS.buyPrice(st, DS.GOOD[gid].origin, gid) }; }
       st.fac[n.id] = st.fac[n.id] || {};
     }
     st.travel = null;

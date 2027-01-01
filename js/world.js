@@ -442,9 +442,10 @@
       } else {
         patrolZonePath(ctx, r);
       }
-      ctx.globalAlpha = dazed ? 0.25 : 1;
-      ctx.strokeStyle = r.near ? 'rgba(255, 110, 70, .55)' : 'rgba(222, 82, 52, .32)';
-      ctx.lineWidth = (r.near ? 8 : 5.5) / s;
+      const over = s < W.base * 1.22;
+      ctx.globalAlpha = dazed ? 0.2 : (over ? 0.5 : 1);
+      ctx.strokeStyle = r.near ? 'rgba(255, 110, 70, .55)' : 'rgba(222, 82, 52, .30)';
+      ctx.lineWidth = (r.near ? 8 : (over ? 3.2 : 5.5)) / s;
       ctx.setLineDash([9 / s, 7 / s]); ctx.lineDashOffset = -(W.time * 16) / s;
       ctx.stroke();
       ctx.restore();
@@ -474,8 +475,31 @@
     const R = E.alertR * sc;
     const near = !!r.near && !dazed;
     const pulse = (W.time % 1.8) / 1.8;
+    // v5: 줌아웃(오버뷰)에서는 순찰대(보스 순찰 포함)를 작고 반투명하게 간소화 — 한반도~쓰시마 구간이 깔끔히 읽힌다
+    const overview = sc < (W.base || 0.66) * 1.22 && !near;
     ctx.save();
     if (dazed) ctx.globalAlpha = 0.42;
+    if (overview) {
+      const k = DS.clamp((sc - (W.base || 0.66) * 0.72) / ((W.base || 0.66) * 0.5), 0, 1);
+      const R2 = R * (isBoss ? 0.85 : 0.62);
+      ctx.globalAlpha *= isBoss ? 0.7 : (0.46 + 0.2 * k);
+      ctx.beginPath(); ctx.arc(p.x, p.y, R2, 0, Math.PI * 2);
+      ctx.fillStyle = isBoss ? 'rgba(190, 44, 30, .12)' : 'rgba(206, 58, 38, .06)'; ctx.fill();
+      ctx.strokeStyle = isBoss ? 'rgba(255, 168, 96, .55)' : 'rgba(236, 104, 72, .38)'; ctx.lineWidth = isBoss ? 1.3 : 1; ctx.setLineDash(isBoss ? [] : [3, 3]); ctx.stroke(); ctx.setLineDash([]);
+      const H2 = (isBoss ? 27 : 14) + 7 * k;
+      const src2 = patrolSrc(r.def);
+      ctx.fillStyle = 'rgba(0,0,0,.26)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + H2 * 0.06, H2 * 0.28, H2 * 0.09, 0, 0, 7); ctx.fill();
+      drawPatrolSprite(ctx, src2, p.x, p.y, H2, r.dir < 0, isBoss ? 0.9 : 0.8);
+      // 작은 Lv 점 배지 (보스는 금테 '보스 Lv.N')
+      ctx.font = 'bold 8.5px "Noto Sans KR", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tag = (isBoss ? '보스 ' : '') + 'Lv.' + r.def.lv, tw2 = ctx.measureText(tag).width + 8;
+      ctx.beginPath(); roundRect(ctx, p.x - tw2 / 2, p.y - H2 - 11, tw2, 11, 4);
+      ctx.fillStyle = isBoss ? 'rgba(58, 22, 14, .82)' : 'rgba(32, 14, 12, .66)'; ctx.fill();
+      if (isBoss) { ctx.strokeStyle = 'rgba(255, 191, 110, .8)'; ctx.lineWidth = 1; ctx.stroke(); }
+      ctx.fillStyle = isBoss ? '#ffe0ad' : '#ffb9a6'; ctx.fillText(tag, p.x, p.y - H2 - 5.5);
+      ctx.restore();
+      return;
+    }
     // 붉은 경계 원
     ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2);
     ctx.fillStyle = near ? 'rgba(255, 82, 52, .22)' : (isBoss ? 'rgba(190, 44, 30, .16)' : 'rgba(206, 58, 38, .10)'); ctx.fill();

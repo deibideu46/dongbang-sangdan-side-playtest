@@ -1,0 +1,1025 @@
+'use strict';
+/* ============================================================
+   동방상단 — v5 대형 필드맵 (직접 걷는 거점 · 우상단 소지도 · 몬스터 무리 · 보스 소굴)
+   2800×1900 논리 월드. 조선·일본·중국 지역 색감의 타일/지형 텍스처를 절차적으로 그려
+   캐시해 두고, 그 위에 시설 건물·제미나이 스프라이트 캐릭터·몬스터가 실시간으로 움직인다.
+   ============================================================ */
+(function () {
+  const DS = window.DS;
+  const FW = 2800, FH = 1900;
+  const F = DS.field = {
+    canvas: null, ctx: null, cw: 0, ch: 0, dpr: 1, zoom: 1, base: 1,
+    nodeId: null, layout: null, terrain: null, thumb: null,
+    cam: { x: 760, y: 700 },
+    player: { x: 760, y: 720, tx: 760, ty: 720, vx: 0, vy: 0, dir: 1, moving: false, bob: 0 },
+    keys: {}, pad: {},
+    moveTarget: null, ripples: [], time: 0, ready: false,
+    packs: [], bosss: null, boss: null, portal: null, buildings: [],
+    minimapOn: true, activePack: null, autoGuard: null, encCd: 0, bossCool: 0,
+    particles: [], spr: {}, _layoutCache: {},
+    lastEnterAt: 0, drawerFac: null
+  };
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function img(src) { if (!F.spr[src]) { const i = new Image(); i.src = src; F.spr[src] = i; } return F.spr[src]; }
+  function ready(im) { return im && im.complete && im.naturalWidth > 0; }
+
+  /* ---------------- 지역 색감 ---------------- */
+  const PAL = {
+    joseon: { grass: '#56713f', grassHi: '#7a9a55', grassLo: '#3d5630', dirt: '#c7b184', dirt2: '#9d8358', stone: '#bfae8c', stoneDark: '#94815f', stoneLight: '#e0d0ae', roof: '#3f4b55', roofHi: '#6d7d88', wall: '#d2b98d', wood: '#7a5434', accent: '#c95b3f', water: '#2f6f86', waterHi: '#7fc3d6', leaf: '#3f6b3c', leafHi: '#6c9a54', pine: '#2f5a45', sky: '#c9d9c2' },
+    japan: { grass: '#5c7044', grassHi: '#8ba55d', grassLo: '#43522f', dirt: '#cdb892', dirt2: '#a58a63', stone: '#b9ad9b', stoneDark: '#8e8272', stoneLight: '#d9ceba', roof: '#4a3a3c', roofHi: '#846a66', wall: '#e2d5be', wood: '#6e4a35', accent: '#b8402f', water: '#2f6c82', waterHi: '#86c8d8', leaf: '#4c7a4a', leafHi: '#8fb86a', pine: '#2f5a45', sky: '#d8cbd0' },
+    china: { grass: '#6f7340', grassHi: '#9aa257', grassLo: '#4f5229', dirt: '#cfae78', dirt2: '#a6824f', stone: '#bfa981', stoneDark: '#937e5b', stoneLight: '#dccaa2', roof: '#5a4a35', roofHi: '#93805c', wall: '#c27a52', wood: '#7d4a2e', accent: '#c2362a', water: '#33708a', waterHi: '#8ac9d8', leaf: '#577a3c', leafHi: '#90ab58', pine: '#3b5f40', sky: '#d8cfae' }
+  };
+
+  const KIND_NAME = {
+    bandit: '산적 무리', beast: '들짐승 무리', crab: '갯가 게 무리', bat: '동굴 박쥐 무리', pirate: '해적 무리', ninja: '닌자 무리',
+    soldier: '병사 무리', samurai: '무사 무리', oni: '오니 무리', sorcerer: '술사 무리', ghost: '원혼 무리', serpent: '이무기 무리',
+    tiger: '호랑이 무리', bear: '흑곰 무리', archer: '궁수 무리', octopus: '문어 무리', dragon: '해룡 무리', seaking: '해신 무리'
+  };
+  const REGION_POOL = { joseon: ['bandit', 'beast', 'soldier'], japan: ['pirate', 'ninja', 'samurai'], china: ['bandit', 'sorcerer', 'soldier', 'pirate'] };
+  const ROLE_FAC = [
+    { fac: 'market', name: '교역소', x: 760, y: 505, w: 236, h: 176 },
+    { fac: 'weapon', name: '무기·방어구', x: 466, y: 476, w: 186, h: 150 },
+    { fac: 'potion', name: '약재상', x: 1054, y: 476, w: 186, h: 150 },
+    { fac: 'guild', name: '용병 고용소', x: 400, y: 766, w: 200, h: 158 },
+    { fac: 'promote', name: '전직소', x: 1092, y: 766, w: 192, h: 152 },
+    { fac: 'inn', name: '주막·여관', x: 760, y: 868, w: 230, h: 170 },
+    { fac: 'store', name: '창고', x: 536, y: 962, w: 174, h: 138 },
+    { fac: 'fac', name: '생산시설', x: 996, y: 962, w: 190, h: 148 },
+    { fac: 'quest', name: '퀘스트 게시판', x: 760, y: 688, w: 128, h: 104 },
+    { fac: 'boss', name: '보스 소굴 입구', x: 1228, y: 1082, w: 196, h: 170 }
+  ];
+  const HERO_SPR = { leader: 'img/sprites/hero_leader.webp', warrior: 'img/sprites/hero_warrior.webp', merchant: 'img/sprites/hero_merchant.webp', scholar: 'img/sprites/hero_scholar.webp' };
+
+  /* ---------------- 레이아웃 ---------------- */
+  function layoutFor(nodeId) {
+    if (F._layoutCache[nodeId]) return F._layoutCache[nodeId];
+    const node = DS.NODE[nodeId];
+    const rnd = mulberry32(hashStr(nodeId + '|field|v5'));
+    const coastal = DS.neighbors(nodeId).some(n => n.type === 'sea');
+    const coastY = coastal ? FH - 250 : null;
+    const plaza = { x: 740, y: 690, rx: 590, ry: 372 };
+    const buildings = ROLE_FAC.map(b => Object.assign({}, b, { id: b.fac }));
+    const portal = { x: 150, y: 660, w: 132, h: 176 };
+    const spawn = { x: 880, y: 742 };
+    const bossId = DS.NODE_BOSS[nodeId].id, bossDef = DS.BOSS[bossId];
+    const boss = { id: bossId, name: bossDef.name, title: bossDef.title, lv: bossDef.lv, x: 2470, y: 880, r: 148, sprite: 'img/sprites/boss_' + String(bossId).replace(/^b_/, '') + '.webp', coolUntil: 0 };
+    // ---- 몬스터 무리 11곳 (마을 바깥 사냥/탐험 필드) ----
+    const spots = [
+      [1640, 268], [1960, 470], [2224, 760], [1760, 820], [2110, 1010], [2520, 1120],
+      [1580, 1210], [1180, 1370], [1830, 1470], [2300, 1430], [640, 205], [1080, 170]
+    ];
+    const kinds = [];
+    for (const h of node.hunt) kinds.push(h.kind);
+    for (const k of REGION_POOL[node.region]) if (!kinds.includes(k)) kinds.push(k);
+    const baseLv = Math.max(1, node.hunt[0].lv - 2);
+    const packs = spots.map((sp, i) => {
+      const kind = kinds[i % kinds.length];
+      const lv = clamp(baseLv + Math.floor(rnd() * 5), 1, 40);
+      let x = clamp(sp[0] + Math.round((rnd() - 0.5) * 110), 260, FW - 180);
+      let y = clamp(sp[1] + Math.round((rnd() - 0.5) * 90), 170, (coastY ? coastY - 150 : FH - 150));
+      if (Math.hypot(x - boss.x, y - boss.y) < 320) { x -= 380; y += 260; }
+      return {
+        id: 'pk' + i, kind, name: KIND_NAME[kind] || '적 무리', lv, count: 2 + Math.floor(rnd() * 3),
+        x, y, hx: x, hy: y, rad: 96 + rnd() * 70, ang: rnd() * Math.PI * 2, spd: 24 + rnd() * 16,
+        dir: 1, t: 0, respawnAt: 0, dazeUntil: 0, pauseT: rnd() * 2
+      };
+    });
+    const lay = { node, coastal, coastY, plaza, buildings, portal, spawn, boss, packs, stream: coastal ? null : { x: 1452, w: 84 }, dock: coastal ? { x: 1040, y: coastY + 120 } : null, seed: hashStr(nodeId) };
+    F._layoutCache[nodeId] = lay;
+    return lay;
+  }
+
+  /* ---------------- 절차적 지형 텍스처 (오프스크린 캐시) ---------------- */
+  function paintTerrain(lay) {
+    const cv = document.createElement('canvas'); cv.width = FW; cv.height = FH;
+    const c = cv.getContext('2d');
+    const node = lay.node, pal = PAL[node.region], rnd = mulberry32(lay.seed ^ 0x51ed270b);
+    const maxY = lay.coastal ? lay.coastY : FH;
+
+    // 1) 바탕 잔디 + 큰 얼룩
+    c.fillStyle = pal.grass; c.fillRect(0, 0, FW, FH);
+    for (let i = 0; i < 170; i++) {
+      const x = rnd() * FW, y = rnd() * maxY, r = 90 + rnd() * 260;
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      const light = rnd() > 0.5;
+      g.addColorStop(0, hexA(light ? pal.grassHi : pal.grassLo, 0.30 + rnd() * 0.2)); g.addColorStop(1, hexA(light ? pal.grassHi : pal.grassLo, 0));
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    }
+    // 풀결 무늬
+    for (let i = 0; i < 3400; i++) {
+      const x = rnd() * FW, y = rnd() * maxY, h = 5 + rnd() * 7;
+      c.strokeStyle = hexA(rnd() > 0.5 ? pal.grassHi : pal.grassLo, 0.28); c.lineWidth = 1.4;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rnd() - 0.5) * 4, y - h); c.stroke();
+    }
+    // 지역 꽃밭/단풍
+    if (node.region === 'japan') {
+      for (let i = 0; i < 90; i++) {
+        const x = rnd() * FW, y = rnd() * maxY, r = 26 + rnd() * 56;
+        const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(244,196,206,.32)'); g.addColorStop(1, 'rgba(244,196,206,0)');
+        c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+      }
+    } else if (node.region === 'china') {
+      for (let i = 0; i < 46; i++) {
+        const x = rnd() * FW, y = rnd() * maxY, r = 30 + rnd() * 70;
+        const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(205,168,96,.26)'); g.addColorStop(1, 'rgba(205,168,96,0)');
+        c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+      }
+    } else {
+      for (let i = 0; i < 60; i++) {
+        const x = rnd() * FW, y = rnd() * maxY, r = 26 + rnd() * 60;
+        const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(150,170,96,.26)'); g.addColorStop(1, 'rgba(150,170,96,0)');
+        c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+      }
+    }
+
+    // 2) 논밭 (마을 서쪽·남쪽 가장자리)
+    const fields = [[220, 1010, 260, 150], [240, 1200, 300, 160], [2050, 250, 280, 150], [2140, 860, 250, 140]];
+    for (const [fx, fy, fw, fh] of fields) {
+      if (fy + fh > maxY - 20) continue;
+      c.save(); c.translate(fx, fy); c.rotate((rnd() - 0.5) * 0.08);
+      c.fillStyle = hexA(pal.dirt2, 0.5); c.fillRect(-6, -6, fw + 12, fh + 12);
+      c.fillStyle = node.region === 'china' ? '#9ca24f' : '#7d9b4d'; c.fillRect(0, 0, fw, fh);
+      for (let r = 8; r < fh; r += 16) { c.fillStyle = hexA(pal.grassLo, 0.35); c.fillRect(4, r, fw - 8, 5); }
+      c.strokeStyle = hexA('#4a3a22', 0.55); c.lineWidth = 4; c.strokeRect(0, 0, fw, fh);
+      c.restore();
+    }
+
+    // 3) 개울(내륙) 및 바다(포구)
+    if (lay.stream) {
+      const sx = lay.stream.x, w = lay.stream.w;
+      const pts = [[sx + 40, -40], [sx - 30, 380], [sx + 70, 820], [sx - 50, 1280], [sx + 30, 1740], [sx - 20, FH + 40]];
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i - 1][0]) / 2, (pts[i][1] + pts[i - 1][1]) / 2);
+      c.strokeStyle = hexA('#6d5b3a', 0.6); c.lineWidth = w + 34; c.stroke();
+      c.strokeStyle = '#3b7c92'; c.lineWidth = w; c.stroke();
+      c.strokeStyle = 'rgba(160,220,235,.5)'; c.lineWidth = w * 0.42; c.stroke();
+      c.setLineDash([26, 34]); c.strokeStyle = 'rgba(240,250,252,.55)'; c.lineWidth = 2.4; c.stroke(); c.setLineDash([]);
+      c.restore();
+    }
+    if (lay.coastal) {
+      const cy = lay.coastY;
+      // 모래 해변
+      const sg = c.createLinearGradient(0, cy - 70, 0, cy + 60);
+      sg.addColorStop(0, hexA(pal.dirt, 0)); sg.addColorStop(0.45, hexA('#e3d2a8', 0.95)); sg.addColorStop(1, '#c8b183');
+      c.fillStyle = sg; c.beginPath(); c.moveTo(0, cy - 70);
+      for (let x = 0; x <= FW; x += 90) c.lineTo(x, cy - 40 + Math.sin(x * 0.006 + lay.seed) * 34 + Math.sin(x * 0.019) * 12);
+      c.lineTo(FW, FH); c.lineTo(0, FH); c.closePath(); c.fill();
+      // 바다
+      const wg = c.createLinearGradient(0, cy, 0, FH);
+      wg.addColorStop(0, '#2f7d98'); wg.addColorStop(0.3, pal.water); wg.addColorStop(1, '#1d4d63');
+      c.fillStyle = wg; c.beginPath(); c.moveTo(0, cy + 10);
+      for (let x = 0; x <= FW; x += 70) c.lineTo(x, cy + 6 + Math.sin(x * 0.007 + lay.seed) * 22);
+      c.lineTo(FW, FH); c.lineTo(0, FH); c.closePath(); c.fill();
+      // 물결·물보라
+      for (let i = 0; i < 150; i++) {
+        const x = rnd() * FW, y = cy + 40 + rnd() * (FH - cy - 60), ww = 26 + rnd() * 54;
+        c.strokeStyle = hexA(pal.waterHi, 0.16 + rnd() * 0.28); c.lineWidth = 2 + rnd() * 2;
+        c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + ww / 2, y - 8, x + ww, y); c.stroke();
+      }
+      for (let i = 0; i < 60; i++) {
+        const x = rnd() * FW, y = cy + 14 + Math.sin(x * 0.006 + lay.seed) * 20;
+        c.fillStyle = 'rgba(244,252,252,.5)'; c.beginPath(); c.ellipse(x, y, 18 + rnd() * 26, 3 + rnd() * 3, 0, 0, 7); c.fill();
+      }
+      // 부두(나무 잔교) + 배
+      const dx = lay.dock.x, dy = lay.coastY;
+      c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(dx - 46, dy - 8, 100, 170);
+      for (let i = 0; i < 15; i++) {
+        c.fillStyle = i % 2 ? '#8c6a45' : '#a07c52'; c.fillRect(dx - 42, dy + 4 + i * 11, 84, 9);
+        c.strokeStyle = 'rgba(50,30,14,.45)'; c.lineWidth = 1; c.strokeRect(dx - 42, dy + 4 + i * 11, 84, 9);
+      }
+      for (const bx of [dx - 42, dx + 42]) for (let i = 0; i < 4; i++) { c.fillStyle = '#5b3f25'; c.fillRect(bx - 5, dy + 12 + i * 44, 10, 12); }
+      // 정박한 배 2척
+      boat(c, dx + 200, dy + 90, 1, pal); boat(c, dx - 250, dy + 140, -1, pal);
+    }
+
+    // 4) 길 (마을 → 출구·부두·보스 소굴·사냥터)
+    const roads = [];
+    roads.push([[22, 660], [150, 660], [300, 680]]);
+    roads.push([[1190, 760], [1330, 700], [1620, 690], [1960, 680], [2200, 760], [2420, 860]]);
+    roads.push([[760, 300], [780, 160], [900, 40]]);
+    if (lay.coastal) roads.push([[840, 1020], [960, 1320], [1020, 1480], [1040, lay.coastY + 10]]);
+    else roads.push([[860, 1020], [800, 1300], [860, 1600], [980, 1860]]);
+    for (const rd of roads) {
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+      strokePath(c, rd); c.strokeStyle = hexA('#5e4b2f', 0.55); c.lineWidth = 78; c.stroke();
+      strokePath(c, rd); c.strokeStyle = pal.dirt; c.lineWidth = 58; c.stroke();
+      strokePath(c, rd); c.strokeStyle = hexA(pal.dirt2, 0.55); c.lineWidth = 8; c.setLineDash([18, 22]); c.stroke(); c.setLineDash([]);
+      c.restore();
+      // 길가 조약돌
+      for (let i = 0; i < rd.length - 1; i++) {
+        const [x1, y1] = rd[i], [x2, y2] = rd[i + 1]; const d = Math.hypot(x2 - x1, y2 - y1), n = Math.floor(d / 40);
+        for (let k = 0; k < n; k++) {
+          const t = k / Math.max(1, n), px = x1 + (x2 - x1) * t + (rnd() - 0.5) * 44, py = y1 + (y2 - y1) * t + (rnd() - 0.5) * 44;
+          c.fillStyle = hexA(pal.stoneLight, 0.5); c.beginPath(); c.ellipse(px, py, 4 + rnd() * 4, 2.6 + rnd() * 2.4, rnd() * 3, 0, 7); c.fill();
+        }
+      }
+    }
+    // 개울 위 다리
+    if (lay.stream) {
+      const bx = lay.stream.x + 8, by = 668;
+      c.save(); c.translate(bx, by); c.rotate(0.02);
+      c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(-86, -40, 178, 92);
+      for (let i = 0; i < 12; i++) { c.fillStyle = i % 2 ? '#9a764c' : '#ae8a5c'; c.fillRect(-82 + i * 14, -42, 12, 86); c.strokeStyle = 'rgba(50,30,14,.4)'; c.strokeRect(-82 + i * 14, -42, 12, 86); }
+      c.fillStyle = '#5b3f25'; c.fillRect(-86, -48, 172, 8); c.fillRect(-86, 40, 172, 8);
+      c.restore();
+    }
+
+    // 5) 마을 광장 (자갈·판석 바닥)
+    const pl = lay.plaza;
+    c.save();
+    c.beginPath(); roundRect(c, pl.x - pl.rx, pl.y - pl.ry, pl.rx * 2, pl.ry * 2, 120); c.clip();
+    c.fillStyle = pal.stone; c.fillRect(pl.x - pl.rx, pl.y - pl.ry, pl.rx * 2, pl.ry * 2);
+    const pg = c.createRadialGradient(pl.x - 120, pl.y - 120, 60, pl.x, pl.y, pl.rx);
+    pg.addColorStop(0, 'rgba(255,232,180,.20)'); pg.addColorStop(0.65, 'rgba(255,232,180,0)'); pg.addColorStop(1, 'rgba(60,44,24,.20)');
+    c.fillStyle = pg; c.fillRect(pl.x - pl.rx, pl.y - pl.ry, pl.rx * 2, pl.ry * 2);
+    // 판석 격자 (엇갈린 줄 · 미세한 색차와 틈)
+    const tw = 78, th = 48;
+    for (let row = 0, y = pl.y - pl.ry; y < pl.y + pl.ry; row++, y += th) {
+      const off = (row % 2) * (tw / 2);
+      for (let x = pl.x - pl.rx - tw; x < pl.x + pl.rx + tw; x += tw) {
+        const v = rnd();
+        c.fillStyle = hexA(v > 0.5 ? pal.stoneLight : pal.stoneDark, 0.12 + v * 0.16);
+        c.fillRect(x + off + 1.5, y + 1.5, tw - 3, th - 3);
+        if (rnd() < 0.16) { c.strokeStyle = hexA(pal.stoneDark, 0.5); c.lineWidth = 1; c.beginPath(); c.moveTo(x + off + 8 + rnd() * 30, y + 6); c.lineTo(x + off + 20 + rnd() * 40, y + th - 8); c.stroke(); }
+      }
+      c.strokeStyle = hexA(pal.stoneDark, 0.38); c.lineWidth = 1.4; c.beginPath(); c.moveTo(pl.x - pl.rx, y); c.lineTo(pl.x + pl.rx, y); c.stroke();
+    }
+    // 중앙 원형 문양
+    c.strokeStyle = hexA(pal.stoneDark, 0.5); c.lineWidth = 8; c.beginPath(); c.arc(pl.x, pl.y + 26, 130, 0, 7); c.stroke();
+    c.strokeStyle = hexA(pal.accent, 0.45); c.lineWidth = 5; c.beginPath(); c.arc(pl.x, pl.y + 26, 104, 0, 7); c.stroke();
+    c.fillStyle = hexA(pal.stoneDark, 0.35); c.beginPath(); c.arc(pl.x, pl.y + 26, 58, 0, 7); c.fill();
+    c.restore();
+    // 광장 테두리 돌 + 이끼
+    c.save(); c.strokeStyle = hexA(pal.stoneDark, 0.75); c.lineWidth = 10; c.beginPath(); roundRect(c, pl.x - pl.rx, pl.y - pl.ry, pl.rx * 2, pl.ry * 2, 120); c.stroke();
+    c.strokeStyle = hexA('#6c8a4a', 0.42); c.lineWidth = 4; c.setLineDash([26, 40]); c.beginPath(); roundRect(c, pl.x - pl.rx - 8, pl.y - pl.ry - 8, pl.rx * 2 + 16, pl.ry * 2 + 16, 126); c.stroke(); c.setLineDash([]); c.restore();
+
+    // 6) 마을 꾸밈: 우물·장터 천막·등불·울타리·건초더미
+    drawProp2(c, pl.x - 230, pl.y + 150, 'well', pal);
+    drawProp2(c, pl.x + 262, pl.y + 30, 'stall', pal); drawProp2(c, pl.x + 262, pl.y + 168, 'stall', pal);
+    drawProp2(c, pl.x - 262, pl.y + 26, 'stall', pal);
+    drawProp2(c, pl.x + 96, pl.y + 236, 'hay', pal); drawProp2(c, pl.x - 140, pl.y - 110, 'hay', pal);
+    for (const [lx, ly] of [[pl.x - 520, pl.y - 150], [pl.x + 520, pl.y - 150], [pl.x - 520, pl.y + 190], [pl.x + 520, pl.y + 190], [pl.x, pl.y - 300], [pl.x, pl.y + 320]]) drawProp2(c, lx, ly, 'lantern', pal);
+    // 울타리 (북쪽·남쪽 입구 옆)
+    for (let x = 340; x < 600; x += 44) drawProp2(c, x, 322, 'fence', pal);
+    for (let x = 920; x < 1180; x += 44) drawProp2(c, x, 322, 'fence', pal);
+
+    // 7) 나무·바위·덤불 (건물·길·몬스터 자리·보스 소굴은 비워 둠)
+    const keep = [];
+    for (const b of lay.buildings) keep.push({ x: b.x, y: b.y - b.h * 0.35, r: Math.max(b.w, b.h) * 0.72 });
+    for (const pk of lay.packs) keep.push({ x: pk.hx, y: pk.hy, r: 96 });
+    keep.push({ x: lay.boss.x, y: lay.boss.y, r: 230 });
+    keep.push({ x: lay.portal.x, y: lay.portal.y, r: 120 });
+    keep.push({ x: lay.spawn.x, y: lay.spawn.y, r: 90 });
+    if (lay.dock) keep.push({ x: lay.dock.x, y: lay.dock.y - 60, r: 170 });
+    function blocked(x, y, pad) {
+      const nx = (x - pl.x) / (pl.rx + 70 + pad), ny = (y - pl.y) / (pl.ry + 70 + pad);
+      if (nx * nx + ny * ny < 1) return true;
+      if (lay.coastal && y > lay.coastY - 40) return true;
+      if (lay.stream && Math.abs(x - lay.stream.x) < 96) return true;
+      for (const rd of roads) for (let i = 0; i < rd.length - 1; i++) if (distToSeg(x, y, rd[i][0], rd[i][1], rd[i + 1][0], rd[i + 1][1]) < 52) return true;
+      for (const k of keep) if (Math.hypot(x - k.x, y - k.y) < k.r + pad) return true;
+      return false;
+    }
+    // 바위
+    for (let i = 0; i < 90; i++) {
+      const x = 40 + rnd() * (FW - 80), y = 60 + rnd() * (maxY - 100);
+      if (blocked(x, y, 10)) continue; rock(c, x, y, 12 + rnd() * 22, pal, rnd);
+    }
+    // 덤불·꽃
+    for (let i = 0; i < 220; i++) {
+      const x = 40 + rnd() * (FW - 80), y = 50 + rnd() * (maxY - 80);
+      if (blocked(x, y, -20)) continue; bush(c, x, y, 12 + rnd() * 14, pal, rnd);
+    }
+    for (let i = 0; i < 420; i++) {
+      const x = rnd() * FW, y = rnd() * maxY; if (blocked(x, y, 0)) continue;
+      c.fillStyle = rnd() > 0.5 ? 'rgba(250,236,170,.8)' : (node.region === 'japan' ? 'rgba(248,196,208,.85)' : 'rgba(240,230,220,.7)');
+      c.beginPath(); c.arc(x, y, 1.6 + rnd() * 1.8, 0, 7); c.fill();
+    }
+    // 나무 숲
+    const treePts = [];
+    let tries = 0;
+    while (treePts.length < 330 && tries < 9000) {
+      tries++;
+      const x = 30 + rnd() * (FW - 60), y = 40 + rnd() * (maxY - 70);
+      if (blocked(x, y, 16)) continue;
+      // 숲 밀집도: 가장자리·북동쪽에 더 모이게
+      const edgeK = Math.min(1, Math.min(x, FW - x, y) / 360);
+      if (rnd() > 0.45 + (1 - edgeK) * 0.4) continue;
+      let ok = true; for (const p of treePts) if (Math.hypot(p.x - x, p.y - y) < 52) { ok = false; break; }
+      if (!ok) continue;
+      treePts.push({ x, y, s: 0.82 + rnd() * 0.55, pine: rnd() < (node.region === 'china' ? 0.28 : 0.45), id: rnd() });
+    }
+    treePts.sort((a, b) => a.y - b.y);
+    for (const t of treePts) tree(c, t.x, t.y, t.s, t.pine, pal, rnd, node.region);
+    // 바람에 흔들리는 풀숲 장식 (정적)
+    for (let i = 0; i < 60; i++) { const x = rnd() * FW, y = rnd() * maxY; if (blocked(x, y, 0)) continue; c.fillStyle = hexA(pal.grassHi, 0.5); c.beginPath(); c.ellipse(x, y, 18 + rnd() * 22, 5 + rnd() * 4, 0, 0, 7); c.fill(); }
+
+    return cv;
+  }
+
+  function hexA(hex, a) {
+    const c = hex.replace('#', ''); const n = parseInt(c.length === 3 ? c.split('').map(x => x + x).join('') : c, 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+  function strokePath(c, pts) {
+    c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+    if (pts.length === 2) { c.lineTo(pts[1][0], pts[1][1]); return; }
+    for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2; c.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); }
+    c.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+  }
+  function distToSeg(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy || 1;
+    const t = clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1);
+    return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
+  }
+
+  /* ---------- 지형 장식 그리기 도우미 ---------- */
+  function tree(c, x, y, s, pine, pal, rnd, region) {
+    c.save();
+    c.fillStyle = 'rgba(20,28,16,.34)'; c.beginPath(); c.ellipse(x + 10 * s, y + 4, 34 * s, 12 * s, 0, 0, 7); c.fill();
+    c.fillStyle = '#5a4030'; c.fillRect(x - 5 * s, y - 34 * s, 10 * s, 36 * s);
+    if (pine) {
+      const layers = 4;
+      for (let i = 0; i < layers; i++) {
+        const ly = y - 30 * s - i * 26 * s, w = (48 - i * 9) * s;
+        const g = c.createLinearGradient(x - w, ly - 30 * s, x + w, ly);
+        g.addColorStop(0, pal.leafHi); g.addColorStop(0.45, pal.pine); g.addColorStop(1, '#1f3d33');
+        c.fillStyle = g; c.beginPath(); c.moveTo(x, ly - 44 * s); c.quadraticCurveTo(x + w * 0.5, ly - 14 * s, x + w, ly); c.quadraticCurveTo(x, ly + 8 * s, x - w, ly); c.quadraticCurveTo(x - w * 0.5, ly - 14 * s, x, ly - 44 * s); c.fill();
+        c.fillStyle = 'rgba(255,255,255,.08)'; c.beginPath(); c.ellipse(x - w * 0.25, ly - 14 * s, w * 0.4, 7 * s, -0.4, 0, 7); c.fill();
+      }
+    } else {
+      const cy = y - 62 * s;
+      c.fillStyle = hexA(pal.leaf, 0.95); c.beginPath(); c.arc(x, cy, 36 * s, 0, 7); c.fill();
+      c.fillStyle = hexA(pal.leafHi, 0.9); c.beginPath(); c.arc(x - 18 * s, cy - 12 * s, 24 * s, 0, 7); c.arc(x + 20 * s, cy - 6 * s, 22 * s, 0, 7); c.arc(x + 2 * s, cy - 26 * s, 20 * s, 0, 7); c.fill();
+      c.fillStyle = 'rgba(20,40,20,.22)'; c.beginPath(); c.arc(x + 14 * s, cy + 14 * s, 24 * s, 0, 7); c.fill();
+      if (region === 'japan' && rnd() < 0.5) { for (let i = 0; i < 9; i++) { c.fillStyle = 'rgba(250,208,218,.9)'; c.beginPath(); c.arc(x + (rnd() - 0.5) * 62 * s, cy + (rnd() - 0.5) * 50 * s, 3.4 * s, 0, 7); c.fill(); } }
+    }
+    c.restore();
+  }
+  function rock(c, x, y, r, pal, rnd) {
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x + 4, y + r * 0.3, r * 1.05, r * 0.45, 0, 0, 7); c.fill();
+    const g = c.createLinearGradient(x - r, y - r, x + r, y + r * 0.4); g.addColorStop(0, pal.stoneLight); g.addColorStop(0.5, pal.stoneDark); g.addColorStop(1, '#6b6558');
+    c.fillStyle = g; c.beginPath(); c.moveTo(x - r, y); c.quadraticCurveTo(x - r * 0.7, y - r, x + rnd() * r * 0.2, y - r * 0.95); c.quadraticCurveTo(x + r * 0.9, y - r * 0.8, x + r, y); c.closePath(); c.fill();
+    c.restore();
+  }
+  function bush(c, x, y, r, pal, rnd) {
+    c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.ellipse(x + 3, y + r * 0.4, r * 1.1, r * 0.4, 0, 0, 7); c.fill();
+    for (let i = 0; i < 3; i++) { c.fillStyle = hexA(i === 0 ? pal.leafHi : pal.leaf, 0.92); c.beginPath(); c.arc(x + (i - 1) * r * 0.6, y - r * 0.2 - (i === 1 ? r * 0.3 : 0), r * 0.72, 0, 7); c.fill(); }
+  }
+  function drawProp2(c, x, y, kind, pal) {
+    c.save();
+    if (kind === 'well') {
+      c.fillStyle = 'rgba(0,0,0,.28)'; c.beginPath(); c.ellipse(x, y + 16, 46, 16, 0, 0, 7); c.fill();
+      c.fillStyle = pal.stoneDark; c.beginPath(); c.ellipse(x, y, 40, 28, 0, 0, 7); c.fill();
+      c.fillStyle = '#2c4b55'; c.beginPath(); c.ellipse(x, y - 2, 28, 19, 0, 0, 7); c.fill();
+      c.strokeStyle = '#7b6a4c'; c.lineWidth = 6; c.beginPath(); c.moveTo(x - 34, y - 4); c.lineTo(x - 34, y - 66); c.moveTo(x + 34, y - 4); c.lineTo(x + 34, y - 66); c.stroke();
+      c.fillStyle = pal.roof; c.beginPath(); c.moveTo(x - 50, y - 62); c.lineTo(x, y - 96); c.lineTo(x + 50, y - 62); c.lineTo(x + 38, y - 58); c.lineTo(x, y - 82); c.lineTo(x - 38, y - 58); c.closePath(); c.fill();
+    } else if (kind === 'stall') {
+      c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, y + 12, 52, 14, 0, 0, 7); c.fill();
+      c.fillStyle = '#8a6a45'; c.fillRect(x - 42, y - 16, 84, 22);
+      c.fillStyle = '#a8834f'; c.fillRect(x - 46, y - 30, 92, 10);
+      for (let i = 0; i < 4; i++) {
+        c.fillStyle = i % 2 ? pal.accent : '#f2e6c8';
+        c.beginPath(); c.moveTo(x - 54 + i * 27, y - 32); c.lineTo(x - 42 + i * 27, y - 70); c.lineTo(x - 24 + i * 27, y - 70); c.lineTo(x - 32 + i * 27, y - 32); c.closePath(); c.fill();
+      }
+      c.strokeStyle = '#6b4a2a'; c.lineWidth = 4; c.beginPath(); c.moveTo(x - 48, y - 30); c.lineTo(x - 46, y - 76); c.moveTo(x + 48, y - 30); c.lineTo(x + 46, y - 76); c.stroke();
+      // 상품 바구니
+      for (let i = 0; i < 3; i++) { c.fillStyle = '#c99a55'; c.beginPath(); c.arc(x - 26 + i * 26, y - 24, 8, 0, 7); c.fill(); c.fillStyle = i ? '#d6684a' : '#7fae5a'; c.beginPath(); c.arc(x - 26 + i * 26, y - 28, 5, 0, 7); c.fill(); }
+    } else if (kind === 'hay') {
+      c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, y + 10, 30, 9, 0, 0, 7); c.fill();
+      const g = c.createLinearGradient(x - 26, y - 30, x + 26, y); g.addColorStop(0, '#ecd58c'); g.addColorStop(1, '#b38c45');
+      c.fillStyle = g; c.beginPath(); c.ellipse(x, y - 12, 26, 20, 0, 0, 7); c.fill();
+      c.strokeStyle = 'rgba(120,84,30,.5)'; c.lineWidth = 2; for (let i = -1; i <= 1; i++) { c.beginPath(); c.ellipse(x + i * 9, y - 12, 19, 18, 0, 0, 7); c.stroke(); }
+    } else if (kind === 'lantern') {
+      const g = c.createRadialGradient(x, y - 40, 2, x, y - 40, 64); g.addColorStop(0, 'rgba(255,196,110,.42)'); g.addColorStop(1, 'rgba(255,196,110,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y - 40, 64, 0, 7); c.fill();
+      c.strokeStyle = '#4a3524'; c.lineWidth = 6; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 64); c.stroke();
+      c.fillStyle = '#4a3524'; c.fillRect(x - 22, y - 68, 44, 6);
+      c.fillStyle = '#e8873c'; c.beginPath(); c.ellipse(x, y - 50, 13, 16, 0, 0, 7); c.fill();
+      c.fillStyle = 'rgba(255,236,170,.85)'; c.beginPath(); c.ellipse(x, y - 50, 7, 11, 0, 0, 7); c.fill();
+      c.fillStyle = '#3a2a1c'; c.fillRect(x - 8, y - 67, 16, 4); c.fillRect(x - 8, y - 35, 16, 4);
+    } else if (kind === 'fence') {
+      c.strokeStyle = '#8d6e48'; c.lineWidth = 6; c.beginPath(); c.moveTo(x - 22, y - 22); c.lineTo(x + 22, y - 22); c.moveTo(x - 22, y - 8); c.lineTo(x + 22, y - 8); c.stroke();
+      c.fillStyle = '#7a5c3b'; c.fillRect(x - 3, y - 34, 7, 38);
+    }
+    c.restore();
+  }
+  function boat(c, x, y, dir, pal) {
+    c.save(); c.translate(x, y); c.scale(dir, 1);
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(0, 16, 84, 14, 0, 0, 7); c.fill();
+    c.fillStyle = '#6b4a2c'; c.beginPath(); c.moveTo(-86, 0); c.quadraticCurveTo(0, 36, 86, 0); c.lineTo(72, -14); c.lineTo(-70, -14); c.closePath(); c.fill();
+    c.fillStyle = '#a8834f'; c.fillRect(-56, -30, 112, 18);
+    c.fillStyle = pal.accent; c.fillRect(-40, -66, 80, 36);
+    c.strokeStyle = '#4a3524'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, -14); c.lineTo(0, -120); c.stroke();
+    c.fillStyle = '#f1e3c2'; c.beginPath(); c.moveTo(4, -116); c.quadraticCurveTo(60, -84, 8, -52); c.closePath(); c.fill();
+    c.restore();
+  }
+
+  /* ---------------- 초기화 / 화면 ---------------- */
+  F.init = function (canvas) {
+    F.canvas = canvas; F.ctx = canvas.getContext('2d');
+    canvas.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('resize', function () { if (visible()) F.resize(); });
+    const padEl = document.getElementById('fieldPad');
+    if (padEl) {
+      padEl.querySelectorAll('button[data-a]').forEach(btn => {
+        const dir = btn.getAttribute('data-a');
+        const set = (on) => (e) => { e.preventDefault(); F.pad[dir] = on; if (on) F.moveTarget = null; };
+        btn.addEventListener('pointerdown', set(true)); btn.addEventListener('pointerup', set(false));
+        btn.addEventListener('pointerleave', set(false)); btn.addEventListener('pointercancel', set(false));
+      });
+    }
+  };
+  function visible() { return document.getElementById('scr-field').classList.contains('active'); }
+  function modalOpen() {
+    const sh = document.getElementById('sheet'), dg = document.getElementById('dialog'), dr = document.getElementById('fieldDrawer');
+    return (sh && !sh.classList.contains('hidden')) || (dg && !dg.classList.contains('hidden')) || (dr && !dr.classList.contains('hidden'));
+  }
+
+  F.ensure = function (nodeId) {
+    if (F.nodeId === nodeId && F.terrain) return;
+    F.nodeId = nodeId;
+    const lay = layoutFor(nodeId);
+    F.layout = lay;
+    F.terrain = paintTerrain(lay);
+    // 소지도 썸네일
+    const th = document.createElement('canvas'); th.width = 320; th.height = Math.round(320 * FH / FW);
+    th.getContext('2d').drawImage(F.terrain, 0, 0, th.width, th.height);
+    F.thumb = th;
+    // 런타임 상태 초기화 (결정적 배치 + 시간 상태)
+    F.packs = lay.packs.map(p => Object.assign({}, p));
+    F.boss = Object.assign({}, lay.boss);
+    F.portal = Object.assign({}, lay.portal);
+    F.buildings = lay.buildings.map(b => Object.assign({}, b));
+    F.ripples = []; F.moveTarget = null; F.autoGuard = null; F.encCd = F.time + 0.8; F.bossCool = 0;
+    F.particles = [];
+    const rnd = mulberry32(lay.seed ^ 0x1234);
+    for (let i = 0; i < 30; i++) F.particles.push({ x: rnd() * 1600, y: rnd() * 1000, vx: 16 + rnd() * 26, vy: 6 + rnd() * 16, s: 3 + rnd() * 4, a: 0.2 + rnd() * 0.4, ph: rnd() * 6 });
+    // 플레이어 위치: 저장된 필드 좌표가 이 거점 것이면 그 자리, 아니면 광장 중앙
+    const g = DS.g; const fp = g && g.fieldPos;
+    if (fp && fp.node === nodeId && Number.isFinite(fp.x) && Number.isFinite(fp.y)) { F.player.x = fp.x; F.player.y = fp.y; }
+    else { F.player.x = lay.spawn.x; F.player.y = lay.spawn.y; }
+    F.player.tx = F.player.x; F.player.ty = F.player.y;
+    F.cam.x = F.player.x; F.cam.y = F.player.y;
+    F.ready = true;
+    clampCam();
+  };
+
+  F.enter = function (nodeId, opts) {
+    const g = DS.g; if (!g) return;
+    nodeId = nodeId || g.node;
+    F.ensure(nodeId);
+    F.lastEnterAt = performance.now();
+    if (opts && opts.atSpawn) { F.player.x = F.layout.spawn.x; F.player.y = F.layout.spawn.y; F.player.tx = F.player.x; F.player.ty = F.player.y; F.cam.x = F.player.x; F.cam.y = F.player.y; }
+    F.resize();
+    F.savePos();
+  };
+  F.savePos = function () { const g = DS.g; if (!g || !F.nodeId) return; g.fieldPos = { node: F.nodeId, x: Math.round(F.player.x), y: Math.round(F.player.y) }; };
+
+  F.resize = function () {
+    if (!F.canvas) return;
+    const wrap = F.canvas.parentElement;
+    const cw = wrap.clientWidth, ch = wrap.clientHeight;
+    if (cw <= 0 || ch <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    F.cw = cw; F.ch = ch; F.dpr = dpr;
+    F.canvas.width = Math.round(cw * dpr); F.canvas.height = Math.round(ch * dpr);
+    F.zoom = clamp(cw / 1600, 0.76, 1.0);
+    clampCam();
+  };
+  function clampCam() {
+    const hw = F.cw / (2 * F.zoom), hh = F.ch / (2 * F.zoom);
+    F.cam.x = hw * 2 >= FW ? FW / 2 : clamp(F.cam.x, hw, FW - hw);
+    F.cam.y = hh * 2 >= FH ? FH / 2 : clamp(F.cam.y, hh, FH - hh);
+  }
+  function s2w(sx, sy) { return { x: (sx - F.cw / 2) / F.zoom + F.cam.x, y: (sy - F.ch / 2) / F.zoom + F.cam.y }; }
+  function w2s(x, y) { return { x: (x - F.cam.x) * F.zoom + F.cw / 2, y: (y - F.cam.y) * F.zoom + F.ch / 2 }; }
+  function maxY() { return F.layout && F.layout.coastal ? F.layout.coastY - 60 : FH - 46; }
+
+  /* ---------------- 입력 ---------------- */
+  function onKeyDown(e) {
+    if (!visible() || modalOpen()) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const k = e.key.toLowerCase();
+    if (['arrowup', 'w', 'arrowdown', 's', 'arrowleft', 'a', 'arrowright', 'd'].includes(k)) {
+      F.keys[k] = true; F.moveTarget = null; e.preventDefault();
+    } else if (k === 'e' || k === 'enter') {
+      const near = nearestBuilding(110);
+      if (near) openBuilding(near); else { const p = nearestPack(80); if (p) startPackBattle(p); }
+      e.preventDefault();
+    } else if (k === 'escape') {
+      if (DS.ui.closeFieldDrawer) DS.ui.closeFieldDrawer();
+      F.moveTarget = null;
+    }
+  }
+  function onKeyUp(e) { const k = e.key.toLowerCase(); delete F.keys[k]; }
+  function onDown(e) {
+    if (!visible()) return;
+    if (modalOpen()) return;
+    const r = F.canvas.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const w = s2w(sx, sy);
+    // 1) 보스 소굴
+    if (Math.hypot(w.x - F.boss.x, w.y - (F.boss.y - 50)) < 130 || Math.hypot(w.x - F.boss.x, w.y - F.boss.y) < 96) { tryBoss(); return; }
+    // 2) 시설 건물 — 탭하면 바로 패널 오픈
+    for (const b of F.buildings) {
+      if (Math.abs(w.x - b.x) < b.w * 0.6 && w.y > b.y - b.h - 26 && w.y < b.y + 34) { openBuilding(b); return; }
+    }
+    // 3) 출구(세계지도)
+    const pt = F.portal;
+    if (Math.abs(w.x - pt.x) < 84 && w.y > pt.y - pt.h - 20 && w.y < pt.y + 28) { DS.ui.toast('세계지도로 나갑니다.', 1200); DS.ui.showScreen('world'); return; }
+    // 4) 몬스터 무리 탭 → 그쪽으로 걸어가 부딪히면 전투 (원거리는 목적지만 설정)
+    F.moveTarget = { x: clamp(w.x, 40, FW - 40), y: clamp(w.y, 40, maxY()) };
+    F.ripples.push({ x: F.moveTarget.x, y: F.moveTarget.y, t: 0 });
+  }
+  function walkToThen(x, y, b) {
+    // 건물 앞까지 걸어가서 문 앞에 닿으면 열리는 방식
+    F.moveTarget = { x, y, b };
+    F.ripples.push({ x, y, t: 0 });
+  }
+
+  /* ---------------- 이동/충돌 ---------------- */
+  function buildingBlocked(nx, ny) {
+    // 건물 몸체(지붕~벽)만 막는다 — 문 앞(b.y + 40~)은 자유롭게 드나들 수 있다
+    for (const b of F.buildings) {
+      const bx = b.x, by = b.y - b.h * 0.44, rx = b.w * 0.40, ry = b.h * 0.20;
+      const dx = (nx - bx) / rx, dy = (ny - by) / ry;
+      if (dx * dx + dy * dy < 1) return b;
+    }
+    return null;
+  }
+  F.teleport = function (x, y) {
+    F.player.x = clamp(x, 40, FW - 40); F.player.y = clamp(y, 40, maxY());
+    F.player.tx = F.player.x; F.player.ty = F.player.y; F.moveTarget = null; F.cam.x = F.player.x; F.cam.y = F.player.y; clampCam();
+  };
+
+  function nearestBuilding(rad) {
+    // 문 앞 지점(b.y + 52)을 기준으로 판정 — 건물 그림 뒤/옆에 있을 때는 열리지 않는다
+    for (const b of F.buildings) {
+      const dx = Math.abs(F.player.x - b.x), dy = Math.abs(F.player.y - (b.y + 52));
+      if (dx < Math.min(120, b.w * 0.46) && dy < rad) return b;
+    }
+    return null;
+  }
+  function nearestPack(rad) {
+    let best = null, bd = rad;
+    for (const p of F.packs) {
+      if (p.respawnAt > F.time) continue;
+      const d = Math.hypot(F.player.x - p.x, F.player.y - p.y);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+  function openBuilding(b) {
+    F.moveTarget = null;
+    if (b.fac === 'boss') { tryBoss(); return; }
+    F.autoGuard = b.id;
+    if (DS.ui.openFieldFacility) DS.ui.openFieldFacility(b.fac, b.name);
+  }
+  function tryBoss() {
+    if (F.time < F.bossCool) return;
+    F.bossCool = F.time + 3;
+    F.moveTarget = null;
+    DS.field.pendingReturn = 'field';
+    DS.ui.startBoss();
+  }
+
+  /* ---------------- 전투 연결 ---------------- */
+  function startPackBattle(p) {
+    if (F.time < F.encCd) return;
+    F.encCd = F.time + 4.5;
+    F.activePack = p;
+    F.moveTarget = null; F.keys = {};
+    DS.field.pendingReturn = 'field';
+    const g = DS.g;
+    const enc = {
+      pid: p.id, kind: p.kind, name: p.name, lv: p.lv, count: p.count, elite: false, bossId: null,
+      region: DS.NODE[F.nodeId].region, mode: 'land', nodeId: F.nodeId, from: F.nodeId, to: F.nodeId,
+      x: Math.round(p.x), y: Math.round(p.y), field: true, packId: p.id, at: Date.now(), state: 'battle'
+    };
+    DS.sfx && DS.sfx('encounter');
+    const r = DS.battle.start({ kind: 'encounter', nodeId: F.nodeId, encounter: enc });
+    if (!r.ok) { DS.ui.toast(r.msg); DS.field.pendingReturn = null; }
+  }
+  F.startPackBattleById = function (id) { const p = F.packs.find(x => x.id === id) || F.packs[0]; if (p) startPackBattle(p); };
+  // 전투 종료 후 필드 복귀 처리
+  F.afterBattle = function (res) {
+    if (!res) return;
+    const p = F.activePack;
+    if (p) {
+      if (res.win) { p.respawnAt = F.time + 40; }
+      else if (res.retreat) { p.dazeUntil = F.time + 8; p.x += 0; }
+      else { p.dazeUntil = F.time + 12; F.teleport(F.layout.spawn.x, F.layout.spawn.y); }
+      F.activePack = null;
+    }
+    if (res.kind === 'boss' && res.win) F.bossCool = F.time + 12;
+    F.encCd = F.time + 3.2;
+    F.savePos();
+  };
+
+  /* ---------------- 틱 ---------------- */
+  F.tick = function (dt) {
+    F.time += dt;
+    if (!F.ready || !F.layout) return;
+    const g = DS.g;
+    if (!g) return;
+    if (modalOpen()) { F.player.moving = false; return; }
+    const p = F.player;
+    // 1) 입력 벡터 (키보드 + 패드)
+    let ix = 0, iy = 0;
+    if (F.keys['w'] || F.keys['arrowup'] || F.pad.up) iy -= 1;
+    if (F.keys['s'] || F.keys['arrowdown'] || F.pad.down) iy += 1;
+    if (F.keys['a'] || F.keys['arrowleft'] || F.pad.left) ix -= 1;
+    if (F.keys['d'] || F.keys['arrowright'] || F.pad.right) ix += 1;
+    const speed = 318;
+    let moved = false;
+    if (ix || iy) {
+      const d = Math.hypot(ix, iy) || 1; ix /= d; iy /= d;
+      movePlayer(ix * speed * dt, iy * speed * dt);
+      p.dir = ix > 0.05 ? 1 : ix < -0.05 ? -1 : p.dir;
+      moved = true; F.moveTarget = null;
+    } else if (F.moveTarget) {
+      const dx = F.moveTarget.x - p.x, dy = F.moveTarget.y - p.y, dd = Math.hypot(dx, dy);
+      if (dd < 8) { const b = F.moveTarget.b; F.moveTarget = null; if (b) openBuilding(b); }
+      else { const st = Math.min(dd, speed * dt); movePlayer(dx / dd * st, dy / dd * st); p.dir = dx > 0.5 ? 1 : dx < -0.5 ? -1 : p.dir; moved = true; }
+    }
+    p.moving = moved;
+    if (moved) p.bob += dt * 11;
+    // 2) 카메라 추적
+    const k = Math.min(1, dt * 5.5);
+    F.cam.x += (p.x - F.cam.x) * k; F.cam.y += (p.y + 24 - F.cam.y) * k; clampCam();
+    // 3) 몬스터 무리 배회
+    for (const pk of F.packs) {
+      if (pk.respawnAt > F.time) continue;
+      if (pk.dazeUntil > F.time) { pk.pauseT = 1; continue; }
+      pk.t += dt;
+      if (pk.pauseT > 0) { pk.pauseT -= dt; continue; }
+      const tx = pk.hx + Math.cos(pk.ang) * pk.rad, ty = pk.hy + Math.sin(pk.ang) * pk.rad * 0.72;
+      const dx = tx - pk.x, dy = ty - pk.y, dd = Math.hypot(dx, dy);
+      if (dd < 10) { pk.ang += 0.5 + Math.random() * 1.8; pk.pauseT = 0.4 + Math.random() * 1.6; }
+      else { pk.x += dx / dd * pk.spd * dt; pk.y += dy / dd * pk.spd * dt; pk.dir = dx < 0 ? -1 : 1; }
+      // 플레이어와 충돌 → 조우!
+      if (F.time >= F.encCd && Math.hypot(p.x - pk.x, p.y - pk.y) < 64) { startPackBattle(pk); return; }
+    }
+    // 4) 보스 소굴 접근 → 확인 다이얼로그
+    if (Math.hypot(p.x - F.boss.x, p.y - F.boss.y) < 96 && !modalOpen()) tryBoss();
+    // 5) 시설 문 앞 자동 열림 (한 번 들어가면 나올 때까지 반복 안 함)
+    const nb = nearestBuilding(34);
+    if (nb) { if (F.autoGuard !== nb.id) openBuilding(nb); }
+    else if (F.autoGuard) { const gb = F.buildings.find(b => b.id === F.autoGuard); if (!gb || Math.abs(p.x - gb.x) > gb.w * 0.46 + 30 || Math.abs(p.y - (gb.y + 52)) > 130) F.autoGuard = null; }
+    // 6) 출구 문 앞 안내 없음(수동)
+    // 7) 물결/파티클
+    for (const r of F.ripples) r.t += dt; F.ripples = F.ripples.filter(r => r.t < 0.7);
+    for (const q of F.particles) { q.x += q.vx * dt; q.y += q.vy * dt + Math.sin(F.time * 1.3 + q.ph) * 8 * dt; if (q.x > 1800) q.x -= 1800; if (q.y > 1200) q.y -= 1200; }
+  };
+  function movePlayer(dx, dy) {
+    const p = F.player;
+    const clampX = (nx) => clamp(nx, 44, FW - 44), clampYy = (ny) => clamp(ny, 70, maxY());
+    // 벽에 막히면 축별로 슬라이드
+    const nx = clampX(p.x + dx), ny = clampYy(p.y + dy);
+    if (!buildingBlocked(nx, ny)) { p.x = nx; p.y = ny; return; }
+    if (!buildingBlocked(nx, p.y)) { p.x = nx; return; }
+    if (!buildingBlocked(p.x, ny)) { p.y = ny; }
+  }
+
+  /* ---------------- 그리기 ---------------- */
+  F.draw = function () {
+    const ctx = F.ctx; if (!ctx || !F.cw) return;
+    const g = DS.g;
+    ctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0);
+    ctx.clearRect(0, 0, F.cw, F.ch);
+    ctx.fillStyle = '#1a2a22'; ctx.fillRect(0, 0, F.cw, F.ch);
+    if (!F.ready || !F.terrain || !g) return;
+    const z = F.zoom, cw = F.cw, ch = F.ch;
+    ctx.setTransform(F.dpr * z, 0, 0, F.dpr * z, F.dpr * (cw / 2 - F.cam.x * z), F.dpr * (ch / 2 - F.cam.y * z));
+    // 지형 (화면에 보이는 부분만)
+    const vx = F.cam.x - cw / (2 * z) - 20, vy = F.cam.y - ch / (2 * z) - 20, vw = cw / z + 40, vh = ch / z + 40;
+    ctx.drawImage(F.terrain, clamp(vx, 0, FW), clamp(vy, 0, FH), Math.min(vw, FW), Math.min(vh, FH), clamp(vx, 0, FW), clamp(vy, 0, FH), Math.min(vw, FW), Math.min(vh, FH));
+    // 낮빛·비네트 (지형 위)
+    ctx.save();
+    const lg = ctx.createRadialGradient(F.cam.x, F.cam.y, 120, F.cam.x, F.cam.y, Math.max(cw, ch) * 0.82 / z);
+    lg.addColorStop(0, 'rgba(255,244,214,.06)'); lg.addColorStop(0.7, 'rgba(0,0,0,0)'); lg.addColorStop(1, 'rgba(6,12,10,.34)');
+    ctx.fillStyle = lg; ctx.fillRect(vx, vy, vw, vh);
+    ctx.restore();
+
+    // 클릭 파동
+    for (const r of F.ripples) {
+      const k = r.t / 0.7; ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#ffe6a1'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(r.x, r.y, 10 + k * 46, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(r.x, r.y, 4 + k * 20, 0, 7); ctx.stroke(); ctx.restore();
+    }
+    // 깊이 정렬: 건물/출구/보스/플레이어/몬스터
+    const ents = [];
+    for (const b of F.buildings) ents.push({ y: b.y, kind: 'b', o: b });
+    ents.push({ y: F.portal.y, kind: 'portal', o: F.portal });
+    ents.push({ y: F.boss.y, kind: 'boss', o: F.boss });
+    ents.push({ y: F.player.y, kind: 'player', o: F.player });
+    for (const pk of F.packs) if (pk.respawnAt <= F.time) ents.push({ y: pk.y, kind: 'pack', o: pk });
+    ents.sort((a, b) => a.y - b.y);
+
+    for (const e of ents) {
+      if (e.kind === 'b') drawBuilding(ctx, e.o, e.o.fac === 'boss' ? 'boss' : 'normal');
+      else if (e.kind === 'portal') drawPortal(ctx, e.o);
+      else if (e.kind === 'boss') drawBoss(ctx, e.o);
+      else if (e.kind === 'pack') drawPack(ctx, e.o);
+      else if (e.kind === 'player') drawPlayer(ctx, e.o);
+    }
+    // 화면에 보이는지 밖이면 스킵되지만 정렬상 문제없음 (캔버스가 클리핑)
+    // 가까운 시설 안내 (상호작용 프롬프트)
+    const nb = nearestBuilding(96);
+    if (nb && !modalOpen() && F.autoGuard !== nb.id) {
+      const sx = w2s(nb.x, nb.y - nb.h - 26);
+      ctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0);
+      drawPill(ctx, sx.x, sx.y, '▼ ' + (nb.fac === 'boss' ? '보스 소굴' : nb.name) + ' — 탭하여 이용', '#ffe6a1', 'rgba(14,26,28,.9)');
+    }
+    // 대기풍 파티클 (화면 좌표)
+    ctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0);
+    drawParticles(ctx);
+    // 소지도(미니맵)
+    if (F.minimapOn !== false) drawMinimap(ctx);
+    // 안개/비네트 화면 테두리
+    const vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.42, cw / 2, ch / 2, Math.max(cw, ch) * 0.78);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(4,8,8,.36)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, cw, ch);
+  };
+
+  function drawPill(ctx, x, y, text, fg, bg) {
+    ctx.save();
+    ctx.font = 'bold 13px "Noto Sans KR", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(text).width + 26, bh = 28;
+    const bx = clamp(x - tw / 2, 6, F.cw - tw - 6), by = Math.max(8, y - bh);
+    ctx.beginPath(); roundRect(ctx, bx, by, tw, bh, 14); ctx.fillStyle = bg; ctx.fill();
+    ctx.strokeStyle = 'rgba(232,188,99,.75)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = fg; ctx.fillText(text, bx + tw / 2, by + bh / 2 + 0.5);
+    ctx.restore();
+  }
+
+  function drawBuilding(ctx, b, mode) {
+    const lay = F.layout, pal = PAL[lay.node.region];
+    const x = b.x, y = b.y, w = b.w, h = b.h;
+    ctx.save();
+    // 접지 그림자 (건물 아래 부드럽게)
+    const shg = ctx.createRadialGradient(x + 4, y + 6, w * 0.1, x + 4, y + 6, w * 0.62);
+    shg.addColorStop(0, 'rgba(10,16,10,.42)'); shg.addColorStop(0.7, 'rgba(10,16,10,.24)'); shg.addColorStop(1, 'rgba(10,16,10,0)');
+    ctx.fillStyle = shg; ctx.beginPath(); ctx.ellipse(x + 4, y + 8, w * 0.62, 20, 0, 0, 7); ctx.fill();
+    // 석축 기단
+    const plH = Math.max(14, h * 0.11);
+    ctx.fillStyle = pal.stoneDark; ctx.beginPath(); roundRect(ctx, x - w * 0.51, y - plH, w * 1.02, plH + 8, 5); ctx.fill();
+    ctx.fillStyle = pal.stoneLight; ctx.fillRect(x - w * 0.51, y - plH, w * 1.02, 5);
+    ctx.strokeStyle = 'rgba(40,34,24,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - w * 0.51, y - plH + 7); ctx.lineTo(x + w * 0.51, y - plH + 7); ctx.stroke();
+    // 벽체
+    const wallW = w * 0.80, wallH = h * 0.50, wallTop = y - plH - wallH;
+    const wg = ctx.createLinearGradient(x - wallW / 2, wallTop, x + wallW / 2, y - plH);
+    wg.addColorStop(0, pal.wall); wg.addColorStop(1, shade(pal.wall, -26));
+    ctx.fillStyle = wg; ctx.fillRect(x - wallW / 2, wallTop, wallW, wallH);
+    // 기둥/창살
+    const beams = 4;
+    for (let i = 0; i <= beams; i++) {
+      const bx = x - wallW / 2 + i * (wallW / beams);
+      ctx.fillStyle = hexA(pal.wood, 0.9); ctx.fillRect(bx - 4, wallTop, 8, wallH);
+    }
+    ctx.fillStyle = hexA(pal.wood, 0.75); ctx.fillRect(x - wallW / 2, wallTop + wallH * 0.52, wallW, 6);
+    // 창문 (한지 불빛)
+    for (let i = 0; i < beams; i++) {
+      if (i === Math.floor(beams / 2)) continue;
+      const wx = x - wallW / 2 + i * (wallW / beams) + wallW / beams * 0.24, ww = wallW / beams * 0.52, wy = wallTop + wallH * 0.16, wh = wallH * 0.26;
+      ctx.fillStyle = mode === 'boss' ? 'rgba(160,90,220,.55)' : 'rgba(255,214,130,.85)'; ctx.fillRect(wx, wy, ww, wh);
+      ctx.strokeStyle = hexA(pal.wood, 0.9); ctx.lineWidth = 2.4; ctx.strokeRect(wx, wy, ww, wh);
+      ctx.beginPath(); ctx.moveTo(wx + ww / 2, wy); ctx.lineTo(wx + ww / 2, wy + wh); ctx.moveTo(wx, wy + wh / 2); ctx.lineTo(wx + ww, wy + wh / 2); ctx.stroke();
+    }
+    // 문
+    const doorW = Math.min(52, wallW * 0.24), doorH = wallH * 0.62;
+    ctx.fillStyle = mode === 'boss' ? '#2a1638' : '#3a281a'; ctx.beginPath(); roundRect(ctx, x - doorW / 2, y - plH - doorH, doorW, doorH, 6); ctx.fill();
+    ctx.fillStyle = hexA(pal.accent, 0.85); ctx.fillRect(x - 3, y - plH - doorH, 6, doorH);
+    // 지붕 (곡선 기와)
+    const roofTop = wallTop - h * 0.34, eave = wallW / 2 + w * 0.09;
+    const rg = ctx.createLinearGradient(0, roofTop, 0, wallTop + 12);
+    rg.addColorStop(0, pal.roofHi); rg.addColorStop(0.5, pal.roof); rg.addColorStop(1, shade(pal.roof, -22));
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(x - eave, wallTop + 6);
+    ctx.quadraticCurveTo(x - eave * 0.82, wallTop - h * 0.08, x - w * 0.34, roofTop + 6);
+    ctx.quadraticCurveTo(x - w * 0.12, roofTop - 8, x, roofTop - 10);
+    ctx.quadraticCurveTo(x + w * 0.12, roofTop - 8, x + w * 0.34, roofTop + 6);
+    ctx.quadraticCurveTo(x + eave * 0.82, wallTop - h * 0.08, x + eave, wallTop + 6);
+    ctx.quadraticCurveTo(x + eave * 0.6, wallTop + 18, x + eave * 0.42, wallTop + 10);
+    ctx.lineTo(x - eave * 0.42, wallTop + 10);
+    ctx.quadraticCurveTo(x - eave * 0.6, wallTop + 18, x - eave, wallTop + 6);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,24,26,.55)'; ctx.lineWidth = 3; ctx.stroke();
+    // 용마루
+    ctx.fillStyle = shade(pal.roofHi, 22); ctx.beginPath(); roundRect(ctx, x - w * 0.34, roofTop + 2, w * 0.68, 12, 6); ctx.fill();
+    ctx.fillStyle = pal.roof; ctx.beginPath(); ctx.arc(x, roofTop + 2, 9, 0, 7); ctx.fill();
+    // 기와 줄
+    ctx.strokeStyle = 'rgba(235,240,245,.16)'; ctx.lineWidth = 2.5;
+    for (let i = -5; i <= 5; i++) {
+      const k = i / 5.6, tx = x + k * w * 0.36, ty = roofTop + 6, bx2 = x + k * eave * 0.96, by2 = wallTop + 4;
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.quadraticCurveTo((tx + bx2) / 2 + k * 12, (ty + by2) / 2 - 4, bx2, by2); ctx.stroke();
+    }
+    // 처마 끝 장식
+    ctx.strokeStyle = hexA(pal.accent, 0.85); ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x - eave - 4, wallTop + 4); ctx.lineTo(x - eave + 12, wallTop + 8); ctx.moveTo(x + eave + 4, wallTop + 4); ctx.lineTo(x + eave - 12, wallTop + 8); ctx.stroke();
+    // 현판
+    const label = b.name;
+    ctx.font = 'bold 19px "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
+    const tw = Math.max(64, ctx.measureText(label).width + 24), th = 30;
+    const sx = x - tw / 2, sy = wallTop + wallH * 0.30 - th / 2;
+    ctx.fillStyle = 'rgba(20,14,8,.35)'; ctx.beginPath(); roundRect(ctx, sx + 3, sy + 4, tw, th, 6); ctx.fill();
+    ctx.fillStyle = '#f4e7c6'; ctx.beginPath(); roundRect(ctx, sx, sy, tw, th, 6); ctx.fill();
+    ctx.strokeStyle = mode === 'boss' ? '#8a4fb0' : '#8a6426'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.fillStyle = mode === 'boss' ? '#5a2a78' : '#2a1c0c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, sy + th / 2 + 1);
+    // 등불
+    for (const lx of [x - doorW - 22, x + doorW + 22]) {
+      const ggl = ctx.createRadialGradient(lx, y - plH - doorH * 0.7, 2, lx, y - plH - doorH * 0.7, 44);
+      ggl.addColorStop(0, mode === 'boss' ? 'rgba(196,120,255,.45)' : 'rgba(255,186,96,.5)'); ggl.addColorStop(1, 'rgba(255,186,96,0)');
+      ctx.fillStyle = ggl; ctx.beginPath(); ctx.arc(lx, y - plH - doorH * 0.7, 44, 0, 7); ctx.fill();
+      ctx.fillStyle = mode === 'boss' ? '#b06ae0' : '#e8873c'; ctx.beginPath(); ctx.ellipse(lx, y - plH - doorH * 0.7, 8, 11, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#4a3524'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(lx, wallTop + wallH * 0.5); ctx.lineTo(lx, y - plH - doorH * 0.7 - 11); ctx.stroke();
+    }
+    // 보스 소굴 표식 (해골 문양)
+    if (mode === 'boss') {
+      ctx.fillStyle = '#ffd98a'; ctx.font = 'bold 30px system-ui'; ctx.textAlign = 'center'; ctx.fillText('☠', x, y - plH - doorH * 0.4);
+      const pu = (F.time % 1.6) / 1.6; ctx.strokeStyle = 'rgba(196,120,255,' + (0.8 - pu * 0.7) + ')'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(x, y + 4, w * 0.62 + pu * 22, 30 + pu * 8, 0, 0, 7); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function shade(hex, amt) {
+    const c = hex.replace('#', ''); const n = parseInt(c.length === 3 ? c.split('').map(x => x + x).join('') : c, 16);
+    const r = clamp(((n >> 16) & 255) + amt, 0, 255), g = clamp(((n >> 8) & 255) + amt, 0, 255), b = clamp((n & 255) + amt, 0, 255);
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+  function drawPortal(ctx, pt) {
+    const x = pt.x, y = pt.y, w = pt.w, h = pt.h;
+    ctx.save();
+    const pu = (F.time % 2) / 2;
+    ctx.fillStyle = 'rgba(8,14,10,.3)'; ctx.beginPath(); ctx.ellipse(x, y + 8, w * 0.55, 18, 0, 0, 7); ctx.fill();
+    // 돌 기둥 문
+    ctx.fillStyle = '#8b8578'; ctx.fillRect(x - w / 2, y - h * 0.86, 30, h * 0.86); ctx.fillRect(x + w / 2 - 30, y - h * 0.86, 30, h * 0.86);
+    ctx.fillStyle = '#a39c8c'; ctx.fillRect(x - w / 2 - 12, y - h * 0.94, w + 24, 30);
+    ctx.fillStyle = '#6d6759'; ctx.fillRect(x - w / 2 - 12, y - h * 0.94, w + 24, 8);
+    // 초록 포탈 소용돌이
+    const g = ctx.createRadialGradient(x, y - h * 0.42, 4, x, y - h * 0.42, w * 0.44);
+    g.addColorStop(0, 'rgba(190,255,220,.95)'); g.addColorStop(0.45, 'rgba(80,210,150,.8)'); g.addColorStop(1, 'rgba(30,120,90,.25)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y - h * 0.42, w * 0.34, h * 0.36, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(200,255,230,' + (0.85 - pu * 0.6) + ')'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(x, y - h * 0.42, w * 0.22 + pu * 26, h * 0.28 + pu * 12, 0, 0, 7); ctx.stroke();
+    // 표지판
+    ctx.font = 'bold 20px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const label = '세계지도 출구';
+    const tw = ctx.measureText(label).width + 24, sx = x - tw / 2, sy = y - h * 0.94 - 38;
+    ctx.beginPath(); roundRect(ctx, sx, sy, tw, 30, 8); ctx.fillStyle = 'rgba(12,30,24,.9)'; ctx.fill(); ctx.strokeStyle = '#6fd6a4'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = '#c8ffe0'; ctx.fillText(label, x, sy + 16);
+    ctx.restore();
+  }
+  function drawPack(ctx, pk) {
+    const im = img('img/sprites/enemy_' + pk.kind + '.webp');
+    const H = 74, sp = w2s(pk.x, pk.y);
+    ctx.save();
+    // 위험 링
+    const near = Math.hypot(F.player.x - pk.x, F.player.y - pk.y) < 360;
+    if (near) { ctx.strokeStyle = 'rgba(226,82,56,.42)'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.ellipse(pk.x, pk.y - 6, 66, 28, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+    // 그림자 + 무리원
+    const wob = Math.sin(F.time * 3 + pk.hx * 0.01) * 2;
+    for (let i = pk.count - 1; i >= 1; i--) {
+      const side = (i % 2 ? 1 : -1) * Math.ceil(i / 2), mx = pk.x + side * 40, my = pk.y - 14 + Math.abs(side) * 5 + Math.sin(F.time * 2.4 + i) * 1.6;
+      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(mx, my + 2, 22, 8, 0, 0, 7); ctx.fill();
+      if (ready(im)) { const w = H * 0.72 * (im.naturalWidth / im.naturalHeight); ctx.save(); ctx.translate(mx, my); if (pk.dir < 0) ctx.scale(-1, 1); ctx.globalAlpha = 0.94; ctx.drawImage(im, -w / 2, -H * 0.72, w, H * 0.72); ctx.restore(); }
+    }
+    ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.beginPath(); ctx.ellipse(pk.x, pk.y + 2, 28, 10, 0, 0, 7); ctx.fill();
+    if (ready(im)) { const w = H * (im.naturalWidth / im.naturalHeight); ctx.save(); ctx.translate(pk.x, pk.y - wob); if (pk.dir < 0) ctx.scale(-1, 1); ctx.drawImage(im, -w / 2, -H, w, H); ctx.restore(); }
+    // 이름·레벨 배지
+    const label = pk.name + ' Lv.' + pk.lv;
+    ctx.font = 'bold 17px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width + 34, bx = pk.x - tw / 2, by = pk.y - H - 30;
+    ctx.beginPath(); roundRect(ctx, bx, by, tw, 26, 9); ctx.fillStyle = 'rgba(32,12,10,.88)'; ctx.fill(); ctx.strokeStyle = 'rgba(240,110,82,.8)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#ff6a4a'; ctx.beginPath(); ctx.arc(bx + 13, by + 13, 4.4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd9cc'; ctx.fillText(label, bx + tw / 2 + 8, by + 14);
+    ctx.restore();
+  }
+  function drawBoss(ctx, b) {
+    const im = img(b.sprite); const def = DS.BOSS[b.id];
+    ctx.save();
+    const pu = (F.time % 2.2) / 2.2;
+    // 소굴 결계
+    const grd = ctx.createRadialGradient(b.x, b.y, 20, b.x, b.y, b.r + 10);
+    grd.addColorStop(0, 'rgba(150,70,220,.20)'); grd.addColorStop(0.72, 'rgba(90,40,160,.10)'); grd.addColorStop(1, 'rgba(90,40,160,0)');
+    ctx.fillStyle = grd; ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r + 10, (b.r + 10) * 0.6, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(214,160,96,.85)'; ctx.lineWidth = 5; ctx.setLineDash([20, 14]); ctx.lineDashOffset = -F.time * 18;
+    ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r * 0.82, b.r * 0.5, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(190,120,255,' + (0.85 - pu * 0.6) + ')'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r * 0.82 + pu * 24, b.r * 0.5 + pu * 14, 0, 0, 7); ctx.stroke();
+    // 바위 소굴 아치
+    ctx.fillStyle = 'rgba(40,30,44,.85)'; ctx.beginPath(); ctx.ellipse(b.x, b.y - 10, 96, 74, 0, Math.PI, 0); ctx.lineTo(b.x + 96, b.y + 6); ctx.lineTo(b.x - 96, b.y + 6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(20,10,28,.9)'; ctx.beginPath(); ctx.ellipse(b.x, b.y - 4, 58, 50, 0, Math.PI, 0); ctx.lineTo(b.x + 58, b.y + 4); ctx.lineTo(b.x - 58, b.y + 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(190,120,255,.5)'; ctx.beginPath(); ctx.ellipse(b.x, b.y - 6, 26, 20, 0, 0, 7); ctx.fill();
+    // 보스 스프라이트 (금·보라 링)
+    const H = 168, wob = Math.sin(F.time * 2) * 3;
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(b.x, b.y + 4, 48, 16, 0, 0, 7); ctx.fill();
+    if (ready(im)) { const w = H * (im.naturalWidth / im.naturalHeight); ctx.drawImage(im, b.x - w / 2, b.y - H + wob, w, H); }
+    // 배지
+    const cleared = DS.g && DS.g.bossClears[b.id];
+    const label = (cleared ? '✓ ' : '') + '보스 Lv.' + b.lv + ' ' + b.title + ' ' + b.name;
+    ctx.font = 'bold 20px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width + 40, bx = b.x - tw / 2, by = b.y - H - 38;
+    const bg = ctx.createLinearGradient(bx, by, bx + tw, by + 32); bg.addColorStop(0, 'rgba(60,24,84,.95)'); bg.addColorStop(1, 'rgba(34,18,28,.95)');
+    ctx.beginPath(); roundRect(ctx, bx, by, tw, 32, 10); ctx.fillStyle = bg; ctx.fill();
+    ctx.strokeStyle = '#f0c46a'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.fillStyle = '#c89cff'; ctx.beginPath(); ctx.arc(bx + 16, by + 16, 5.4, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#f0c46a'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(bx + 16, by + 16, 8, 0, 7); ctx.stroke();
+    ctx.fillStyle = '#ffe8b8'; ctx.fillText(label, bx + tw / 2 + 8, by + 17);
+    ctx.restore();
+  }
+  function drawPlayer(ctx, p) {
+    const g = DS.g; const src = HERO_SPR[g.heroClass] || HERO_SPR.leader; const im = img(src);
+    const H = 100, hop = p.moving ? Math.abs(Math.sin(p.bob)) * 7 : Math.sin(F.time * 2.2) * 1.6;
+    ctx.save();
+    // 금빛 광륜
+    const pu = (F.time % 1.8) / 1.8;
+    ctx.strokeStyle = 'rgba(245,210,130,' + (0.85 - pu * 0.7) + ')'; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y + 2, 30 + pu * 14, 13 + pu * 5, 0, 0, 7); ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,.36)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 28, 11, 0, 0, 7); ctx.fill();
+    if (ready(im)) { const w = H * (im.naturalWidth / im.naturalHeight); ctx.save(); ctx.translate(p.x, p.y + 2 - hop); if (p.dir < 0) ctx.scale(-1, 1); ctx.drawImage(im, -w / 2, -H, w, H); ctx.restore(); }
+    // 이름표
+    const label = g.name + ' Lv.' + g.hero.lv;
+    ctx.font = 'bold 17px "Noto Sans KR", system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width + 22, bx = p.x - tw / 2, by = p.y - H - 30;
+    ctx.beginPath(); roundRect(ctx, bx, by, tw, 25, 8); ctx.fillStyle = 'rgba(12,26,28,.86)'; ctx.fill(); ctx.strokeStyle = 'rgba(240,205,120,.85)'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = '#ffe9b4'; ctx.fillText(label, p.x, by + 13);
+    ctx.restore();
+  }
+  function drawParticles(ctx) {
+    const reg = F.layout ? F.layout.node.region : 'joseon';
+    const col = reg === 'japan' ? '248,206,216' : reg === 'china' ? '236,214,164' : '206,226,150';
+    ctx.save();
+    for (const q of F.particles) {
+      const sx = ((q.x - F.cam.x * 0.35) % (F.cw + 200) + F.cw + 200) % (F.cw + 200) - 100;
+      const sy = ((q.y - F.cam.y * 0.35) % (F.ch + 200) + F.ch + 200) % (F.ch + 200) - 100;
+      ctx.fillStyle = 'rgba(' + col + ',' + (q.a * (0.6 + 0.4 * Math.sin(F.time * 2 + q.ph))) + ')';
+      ctx.beginPath(); ctx.ellipse(sx, sy, q.s, q.s * 0.55, Math.sin(F.time + q.ph) * 0.8, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawMinimap(ctx) {
+    const cw = F.cw, ch = F.ch;
+    const compact = cw < 760;
+    const mw = compact ? 100 : Math.min(214, cw * 0.19), mh = Math.round(mw * FH / FW);
+    const mx = cw - mw - 10, my = 10;
+    ctx.save();
+    ctx.beginPath(); roundRect(ctx, mx - 4, my - 4, mw + 8, mh + 8, 9); ctx.fillStyle = 'rgba(8,16,18,.74)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(232,188,99,.65)'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.save(); ctx.beginPath(); roundRect(ctx, mx, my, mw, mh, 5); ctx.clip();
+    ctx.globalAlpha = 0.92; if (F.thumb) ctx.drawImage(F.thumb, mx, my, mw, mh); ctx.globalAlpha = 1;
+    const sx = mw / FW, sy = mh / FH;
+    // 시설: 청(일반)·노(핵심 교역소/여관)
+    for (const b of F.buildings) {
+      const gold = b.fac === 'market' || b.fac === 'inn';
+      ctx.fillStyle = b.fac === 'boss' ? '#c88cff' : (gold ? '#ffd166' : '#5ad0ff');
+      const s = b.fac === 'market' ? 3.4 : 2.6;
+      ctx.fillRect(mx + b.x * sx - s, my + (b.y - b.h * 0.35) * sy - s, s * 2, s * 2);
+    }
+    // 출구(포탈): 초록
+    ctx.fillStyle = '#5cf0a0'; ctx.beginPath(); ctx.arc(mx + F.portal.x * sx, my + F.portal.y * sy, 3.6, 0, 7); ctx.fill();
+    // 일반 몹: 빨간 점
+    for (const pk of F.packs) {
+      if (pk.respawnAt > F.time) continue;
+      ctx.fillStyle = '#ff5a48'; ctx.beginPath(); ctx.arc(mx + pk.x * sx, my + pk.y * sy, 2.4, 0, 7); ctx.fill();
+    }
+    // 보스: 보라/금 큰 점
+    const pu = (F.time % 1.4) / 1.4;
+    ctx.fillStyle = '#c07cff'; ctx.beginPath(); ctx.arc(mx + F.boss.x * sx, my + F.boss.y * sy, 4.2, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,214,120,' + (0.95 - pu * 0.7) + ')'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(mx + F.boss.x * sx, my + F.boss.y * sy, 4.2 + pu * 5, 0, 7); ctx.stroke();
+    // 내 위치: 흰 점 + 금 테두리
+    const px = mx + F.player.x * sx, py = my + F.player.y * sy;
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(px, py, 3.2, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#ffcf66'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(px, py, 5.4, 0, 7); ctx.stroke();
+    ctx.restore();
+    // 라벨
+    ctx.fillStyle = 'rgba(255,236,196,.88)'; ctx.font = 'bold 10px "Noto Sans KR", system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText('소지도 · ' + DS.NODE[F.nodeId].name, mx + 2, my + mh + 8);
+    ctx.restore();
+  }
+
+  /* ---------------- 테스트/검증용 ---------------- */
+  F.debug = function () {
+    return {
+      nodeId: F.nodeId, world: [FW, FH], cw: F.cw, ch: F.ch, zoom: F.zoom, cam: { x: Math.round(F.cam.x), y: Math.round(F.cam.y) },
+      player: { x: Math.round(F.player.x), y: Math.round(F.player.y) },
+      buildings: F.buildings.map(b => ({ id: b.id, name: b.name, x: b.x, y: b.y })), portal: F.portal,
+      packs: F.packs.map(p => ({ id: p.id, kind: p.kind, name: p.name, lv: p.lv, count: p.count, x: Math.round(p.x), y: Math.round(p.y) })),
+      boss: F.boss, minimapOn: F.minimapOn, terrain: !!F.terrain
+    };
+  };
+  F.W = FW; F.H = FH;
+})();
