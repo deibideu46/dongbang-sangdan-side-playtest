@@ -93,7 +93,7 @@
     B.FH = DS.clamp(Math.round(1000 * ch / Math.max(1, cw)), 460, 2100);
     B.scale = Math.min(cw / FW, ch / B.FH);
     B.ox = (cw - FW * B.scale) / 2; B.oy = (ch - B.FH * B.scale) / 2;
-    B.uf = DS.clamp(B.FH / 620, 1, 2.4);
+    B.uf = DS.clamp(B.FH / 620, 1, 2.1);
     if (B.S) clampAllUnits();
   };
   function s2f(sx, sy) { return { x: (sx - B.ox) / B.scale, y: (sy - B.oy) / B.scale }; }
