@@ -450,10 +450,10 @@
 
   /* ---------------- 주인공 직업 ---------------- */
   DS.HERO_CLASSES = {
-    leader: { id: 'leader', name: '상단주', portrait: 'img/hero_leader.jpg', desc: '균형 잡힌 상단의 수장. 방어와 지휘에 능하다.', base: { str: 8, agi: 7, vit: 9, int: 7 }, skills: ['hero_guard', 'hero_warcry'], atkKind: 'melee' },
-    warrior: { id: 'warrior', name: '무인', portrait: 'img/hero_warrior.jpg', desc: '앞장서서 싸우는 무인 출신. 힘과 생명이 뛰어나다.', base: { str: 12, agi: 8, vit: 10, int: 4 }, skills: ['hero_cleave', 'hero_whirl'], atkKind: 'melee' },
-    merchant: { id: 'merchant', name: '상인', portrait: 'img/hero_merchant.jpg', desc: '주머니 사정에 밝은 상인. 거래 이익이 5% 늘어난다.', base: { str: 6, agi: 8, vit: 8, int: 8 }, skills: ['hero_coin', 'hero_bribe'], atkKind: 'ranged', tradeBonus: 0.05 },
-    scholar: { id: 'scholar', name: '지략가', portrait: 'img/hero_scholar.jpg', desc: '책략과 술법에 통달한 책사. 지력이 높다.', base: { str: 5, agi: 6, vit: 7, int: 12 }, skills: ['hero_fire', 'hero_lightning'], atkKind: 'magic' }
+    leader: { id: 'leader', name: '상단주', portrait: 'img/hero_leader.jpg', portraitF: 'img/hero_female_leader.jpg', sprite: 'img/sprites/hero_leader.webp', spriteF: 'img/sprites/hero_female_leader.webp', desc: '균형 잡힌 상단의 수장. 방어와 지휘에 능하다.', base: { str: 8, agi: 7, vit: 9, int: 7 }, skills: ['hero_guard', 'hero_warcry'], atkKind: 'melee' },
+    warrior: { id: 'warrior', name: '무인', portrait: 'img/hero_warrior.jpg', portraitF: 'img/hero_female_warrior.jpg', sprite: 'img/sprites/hero_warrior.webp', spriteF: 'img/sprites/hero_female_warrior.webp', desc: '앞장서서 싸우는 무인 출신. 힘과 생명이 뛰어나다.', base: { str: 12, agi: 8, vit: 10, int: 4 }, skills: ['hero_cleave', 'hero_whirl'], atkKind: 'melee' },
+    merchant: { id: 'merchant', name: '상인', portrait: 'img/hero_merchant.jpg', portraitF: 'img/hero_female_merchant.jpg', sprite: 'img/sprites/hero_merchant.webp', spriteF: 'img/sprites/hero_female_merchant.webp', desc: '주머니 사정에 밝은 상인. 거래 이익이 5% 늘어난다.', base: { str: 6, agi: 8, vit: 8, int: 8 }, skills: ['hero_coin', 'hero_bribe'], atkKind: 'ranged', tradeBonus: 0.05 },
+    scholar: { id: 'scholar', name: '지략가', portrait: 'img/hero_scholar.jpg', portraitF: 'img/hero_female_scholar.jpg', sprite: 'img/sprites/hero_scholar.webp', spriteF: 'img/sprites/hero_female_scholar.webp', desc: '책략과 술법에 통달한 책사. 지력이 높다.', base: { str: 5, agi: 6, vit: 7, int: 12 }, skills: ['hero_fire', 'hero_lightning'], atkKind: 'magic' }
   };
 
   /* ---------------- 용병 직업 8종 ---------------- */

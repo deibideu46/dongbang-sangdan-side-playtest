@@ -6,6 +6,19 @@
   const DS = window.DS;
   const SLOTS = DS.SLOTS.map(s => s.id);
 
+  /* ---------- v7: 성별 판정 · 성별별 주인공 아트 선택 ---------- */
+  DS.genderKey = function (st) {
+    const g = String(st && st.gender != null ? st.gender : '').trim().toLowerCase();
+    if (g === '여' || g === '여성' || g === 'female' || g === 'f' || g === 'woman' || g === 'w' || g === 'y') return 'female';
+    return 'male';
+  };
+  DS.isFemale = function (st) { return DS.genderKey(st) === 'female'; };
+  DS.normGender = function (g) { return DS.genderKey({ gender: g }) === 'female' ? '여' : '남'; };
+  DS.genderLabel = function (st) { return DS.isFemale(st) ? '여성' : '남성'; };
+  DS.heroClassDef = function (st) { return DS.HERO_CLASSES[st && st.heroClass] || DS.HERO_CLASSES.leader; };
+  DS.heroPortrait = function (st) { const c = DS.heroClassDef(st); return (DS.isFemale(st) && c.portraitF) ? c.portraitF : c.portrait; };
+  DS.heroSprite = function (st) { const c = DS.heroClassDef(st); return (DS.isFemale(st) && c.spriteF) ? c.spriteF : (c.sprite || ('img/sprites/hero_' + c.id + '.webp')); };
+
   /* ---------- 새 게임 ---------- */
   DS.newState = function (opts) {
     const cls = DS.HERO_CLASSES[opts.heroClass] || DS.HERO_CLASSES.leader;
@@ -14,7 +27,7 @@
       version: DS.VERSION,
       createdAt: now, updatedAt: now, playTime: 0,
       name: opts.name || '상단주',
-      gender: opts.gender || '남',
+      gender: DS.normGender(opts.gender),
       origin: opts.origin || '조선',
       heroClass: cls.id,
       appearance: opts.appearance || 0,
@@ -648,6 +661,7 @@
   function normalize(st) {
     // 빠진 필드 보강 (구버전/부분 저장 호환)
     st.version = DS.VERSION;
+    st.gender = DS.normGender(st.gender); // v7: 성별 필드가 없는 구세이브는 '남'으로 안전 보강
     st.stats = Object.assign({ soldTotal: 0, soldByGood: {}, boughtTotal: 0, hired: 0, promotions: 0, battlesWon: 0, battlesLost: 0, bossKills: 0, travelCount: 0, distance: 0, crafted: 0 }, st.stats || {});
     st.codex = Object.assign({ bosses: {}, monsters: {}, mercs: {}, goods: {}, equips: {} }, st.codex || {});
     st.quests = Object.assign({ accepted: [], claimed: [] }, st.quests || {});

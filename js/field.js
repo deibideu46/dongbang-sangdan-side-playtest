@@ -1083,7 +1083,7 @@
     ctx.restore();
   }
   function drawPlayer(ctx, p) {
-    const g = DS.g; const src = HERO_SPR[g.heroClass] || HERO_SPR.leader; const im = img(src);
+    const g = DS.g; const src = DS.heroSprite ? DS.heroSprite(g) : (HERO_SPR[g.heroClass] || HERO_SPR.leader); const im = img(src);
     const H = 100, hop = p.moving ? Math.abs(Math.sin(p.bob)) * 7 : Math.sin(F.time * 2.2) * 1.6;
     ctx.save();
     // 금빛 광륜

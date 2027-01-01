@@ -97,12 +97,12 @@
       });
     }
     const classes = Object.values(DS.HERO_CLASSES).map(k =>
-      '<button class="class-card ' + (c.heroClass === k.id ? 'on' : '') + '" data-act="set-create" data-a="heroClass" data-b="' + k.id + '"><img src="' + k.portrait + '" alt="" style="' + (c.appearance === 1 ? 'filter:sepia(.55) saturate(1.3)' : c.appearance === 2 ? 'filter:hue-rotate(160deg) saturate(.9)' : '') + '"><b>' + k.name + '</b></button>').join('');
+      '<button class="class-card ' + (c.heroClass === k.id ? 'on' : '') + '" data-act="set-create" data-a="heroClass" data-b="' + k.id + '"><img src="' + (c.gender === '여' ? (k.portraitF || k.portrait) : k.portrait) + '" alt="" style="' + (c.appearance === 1 ? 'filter:sepia(.55) saturate(1.3)' : c.appearance === 2 ? 'filter:hue-rotate(160deg) saturate(.9)' : '') + '"><b>' + k.name + '</b></button>').join('');
     const base = cls.base;
     $('titleCard').innerHTML =
       '<h3>상단 출발</h3>' +
       '<label class="field">상단 이름<input id="cName" maxlength="12" placeholder="예: 동방상단" value="' + esc(c.name) + '"></label>' +
-      '<div class="field">성별<div class="row">' + ['남', '여'].map(v => '<button class="chip ' + (c.gender === v ? 'on' : '') + '" data-act="set-create" data-a="gender" data-b="' + v + '">' + v + '</button>').join('') + '</div></div>' +
+      '<div class="field">성별<div class="row">' + [['남', '남성'], ['여', '여성']].map(p => '<button class="chip ' + (c.gender === p[0] ? 'on' : '') + '" data-act="set-create" data-a="gender" data-b="' + p[0] + '">' + p[1] + '</button>').join('') + '</div></div>' +
       '<div class="field">출신 국가<div class="row">' + ['조선', '일본', '중국'].map(v => '<button class="chip ' + (c.origin === v ? 'on' : '') + '" data-act="set-create" data-a="origin" data-b="' + v + '">' + v + '</button>').join('') + '</div></div>' +
       '<div class="field">직업<div class="class-cards">' + classes + '</div></div>' +
       '<div class="field">외형<div class="row">' + ['기본', '노을빛', '청람빛'].map((v, i) => '<button class="chip ' + (c.appearance === i ? 'on' : '') + '" data-act="set-create" data-a="appearance" data-b="' + i + '">' + v + '</button>').join('') + '</div></div>' +
