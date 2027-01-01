@@ -554,12 +554,13 @@
     if (!F.cw || !F.ch) return;
     const z = F.zoom, hw = F.cw / (2 * z), hh = F.ch / (2 * z);
     const rect = contentRect(), ins = safeInsets();
-    // 안전 영역(상단 컨트롤·소지도 아래) 안에 내용이 들어오는 카메라 범위
+    // 안전 영역(상단 컨트롤·소지도 아래) 안에 내용이 모두 들어오면 카메라를 고정(중앙 정렬),
+    // 확대해서 내용이 넘칠 때만 가장자리 범위 안에서 팬을 허용한다.
     const loX = rect.x1 - hw + ins.right / z, hiX = rect.x0 + hw - ins.left / z;
-    if (loX <= hiX) F.cam.x = clamp(F.cam.x, loX, hiX);
+    if (loX <= hiX) F.cam.x = (loX + hiX) / 2;
     else { const a = rect.x0 + hw, b = rect.x1 - hw; F.cam.x = a <= b ? clamp(F.cam.x, a, b) : (rect.x0 + rect.x1) / 2; }
     const loY = rect.y1 - hh + ins.bottom / z, hiY = rect.y0 + hh - ins.top / z;
-    if (loY <= hiY) F.cam.y = clamp(F.cam.y, loY, hiY);
+    if (loY <= hiY) F.cam.y = (loY + hiY) / 2;
     else { const a = rect.y0 + hh, b = rect.y1 - hh; F.cam.y = a <= b ? clamp(F.cam.y, a, b) : (rect.y0 + rect.y1) / 2; }
   }
   function fitZoomFor(view) {
