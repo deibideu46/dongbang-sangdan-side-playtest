@@ -593,20 +593,48 @@
   DS.acts['nav-field'] = function () { UI.closeSheet(); DS.ui.showScreen('field'); return null; };
 
   /* ---------- 전투 시작/종료 ---------- */
-  DS.ui.startBoss = function () {
-    const g = DS.g; const node = DS.NODE[g.node]; const b = DS.NODE_BOSS[node.id];
-    if (g.hero.hp <= 0) { toast('체력이 0입니다. 여관에서 회복하세요.'); return; }
-    DS.field.pendingReturn = (DS.ui.screen === 'field') ? 'field' : null;
+  /* v8: 출진 준비 — 전열·후열 편성(누르면 교대) + 병종 상성 안내 */
+  const ROLE_ICON = { melee: '🛡', archer: '🏹', caster: '✨' };
+  function prepRowsHtml() {
+    const g = DS.g;
+    const heroRole = DS.battle.roleOfClass(g.heroClass, true, DS.HERO_CLASSES[g.heroClass].atkKind);
+    const front = [{ id: 'hero', name: g.name || '상단주', sub: '상단주 Lv.' + g.hero.lv, role: heroRole, locked: true, row: 'front' }];
+    const back = [];
+    for (const m of DS.activeMercs(g)) {
+      const c = DS.MERC_CLASSES[m.classId];
+      const role = DS.battle.roleOfClass(m.classId, false, c.atkKind);
+      const row = g.formation[m.id] ? g.formation[m.id] : (role === 'melee' ? 'front' : 'back');
+      (row === 'back' ? back : front).push({ id: m.id, name: m.name, sub: c.tiers[m.tier].name + ' Lv.' + m.lv, role: role, row: row });
+    }
+    const chip = (x) => '<button class="pchip" ' + (x.locked ? 'disabled' : 'data-act="b-form" data-a="' + x.id + '" data-b="' + (x.row === 'front' ? 'back' : 'front') + '"') + '><span>' + ROLE_ICON[x.role] + ' <b>' + esc(x.name) + '</b> <small>' + esc(x.sub) + '</small></span><small>' + (x.locked ? '전열' : (x.row === 'front' ? '전열 ⇄' : '후열 ⇄')) + '</small></button>';
+    return '<div class="prep-rows"><div class="prep-col"><h4>전열 · 앞줄 (근접)</h4>' + (front.length ? front.map(chip).join('') : '<div class="pempty">없음</div>') + '</div>' +
+      '<div class="prep-col"><h4>후열 · 뒷줄 (원거리·지원)</h4>' + (back.length ? back.map(chip).join('') : '<div class="pempty">없음</div>') + '</div></div>';
+  }
+  function prepHtml(b, low) {
+    return '<div class="prep-guide">상성: 🛡 보병 › 🏹 궁병 › ✨ 술사 › 🛡 보병 <span class="muted">(우위 ×1.25 · 열위 ×0.85)</span></div>' +
+      prepRowsHtml() +
+      '<div class="prep-note">이름을 누르면 전열 ↔ 후열을 바꿔 출전합니다. 전투 중 <b>일제사격·화공·돌격·함성</b>을 직접 쓰면 손실이 크게 줄어듭니다.</div>' +
+      (low ? '<div class="prep-note" style="color:#ffb1a1">⚠ ' + esc(b.name) + '은(는) Lv.' + b.lv + ' 권장입니다. 현재 상단주는 Lv.' + DS.g.hero.lv + '입니다.</div>' : '');
+  }
+  function openBossPrep() {
+    const g = DS.g; const node = DS.NODE[g.node]; const b = DS.NODE_BOSS[node.id]; if (!b) return;
+    if (g.hero.hp <= 0) { DS.ui.toast('체력이 0입니다. 여관에서 회복하세요.'); return; }
     const low = g.hero.lv + 4 < b.lv;
-    const go = () => { const r = DS.battle.start({ kind: 'boss', nodeId: node.id, bossId: b.id }); if (!r.ok) toast(r.msg); };
-    if (low) DS.ui.dialog({ title: '권장 레벨 미달', html: '<div class="small">' + esc(b.name) + '은(는) Lv.' + b.lv + ' 권장입니다. 현재 주인공은 Lv.' + g.hero.lv + '입니다.<br>그래도 도전하시겠습니까?</div>', buttons: [{ label: '도전', act: 'boss-go', cls: 'red' }, { label: '취소', act: 'dialog-close', cls: 'alt' }] });
-    else go();
+    DS.ui.dialog({ title: b.title + ' ' + b.name + ' 출진 준비', html: prepHtml(b, low), buttons: [{ label: '출진', act: 'boss-go', cls: 'red' }, { label: '취소', act: 'dialog-close', cls: 'alt' }] });
+    $('dialog').setAttribute('data-kind', 'prep');
+  }
+  DS.ui.openBossPrep = openBossPrep;
+  DS.acts['b-form'] = function (ds) {
+    const g = DS.g; if (!g || !g.mercs[ds.a]) return null;
+    g.formation[ds.a] = ds.b === 'back' ? 'back' : 'front';
+    DS.ui.saveAuto(); openBossPrep(); return null;
   };
+  DS.ui.startBoss = function () { openBossPrep(); };
   DS.ui.startHunt = function (idx) {
     const g = DS.g;
-    if (g.hero.hp <= 0) { toast('체력이 0입니다. 여관에서 회복하세요.'); return; }
+    if (g.hero.hp <= 0) { DS.ui.toast('체력이 0입니다. 여관에서 회복하세요.'); return; }
     const r = DS.battle.start({ kind: 'hunt', nodeId: g.node, huntIdx: Number(idx) });
-    if (!r.ok) toast(r.msg);
+    if (!r.ok) DS.ui.toast(r.msg);
   };
   DS.battle.onEnd = function (res) {
     DS.battle.lastResult = res;
@@ -632,15 +660,17 @@
     let subline = res.retreat ? '전열을 정비해 다시 도전하세요.'
       : (!res.win ? '부대는 체력을 50% 회복해 ' + esc(DS.NODE[g.node].name) + '으로 돌아왔습니다.' : (b ? esc(b.title + ' ' + b.name) : (enc ? esc(enc.name) : esc(node.name) + ' 사냥터')));
     const banner = '<div class="res-banner ' + kind + '"><span class="res-kicker">' + kicker + '</span><b class="res-head">' + head + '</b><span class="res-sub">' + subline + '</span></div>';
-    const kpiAlive = kpi ? kpi.alive : null;
+    // v8: 결과창 — KPI 4칸(전장 생존·경상 복귀·최종 잔존·손실률) + 생존/경상/최종 잔존 줄 + 전술 피해 절감 스트립
     const kpiCells = [
-      { k: '전리품 은전', v: (out.gold >= 0 ? '+' : '') + DS.fmt(out.gold), c: 'gold' },
-      { k: '경험치', v: (out.exp ? '+' : '') + DS.fmt(out.exp || 0), c: 'jade' },
-      { k: '생존 · 쓰러짐', v: kpi ? (kpi.alive + ' · ' + kpi.fallen) : '-', c: '' },
-      { k: '전술 발동', v: (kpi ? kpi.tacticUses : 0) + '회', c: '' }
+      { k: '전장 생존', v: kpi ? kpi.fieldTroops + '명' : '-', c: '' },
+      { k: '경상 복귀', v: kpi ? '+' + ((kpi.woundedBack || 0) + (kpi.fledBack || 0)) + '명' : '-', c: 'jade' },
+      { k: '최종 잔존', v: kpi ? kpi.finalTroops + '/' + kpi.totalTroops : '-', c: 'gold' },
+      { k: '손실률', v: kpi ? (kpi.hpLossPct != null ? kpi.hpLossPct : kpi.lossPct) + '%' : '-', c: '' }
     ];
     const kpiStrip = '<div class="res-kpi">' + kpiCells.map(c => '<div class="rk ' + c.c + '"><span>' + c.k + '</span><b>' + c.v + '</b></div>').join('') + '</div>' +
-      (kpi && kpi.tacticUses > 0 ? '<div class="res-tactic-note">🎯 전술 ' + kpi.tacticUses + '회 발동 · 추정 피해 절감 +' + DS.fmt(kpi.tacticSaved || 0) + '</div>' : '');
+      (kpi ? '<div class="res-salvage">전장 생존 ' + kpi.fieldTroops + ' + 경상 복귀 ' + ((kpi.woundedBack || 0) + (kpi.fledBack || 0)) + ' = <b>최종 잔존 ' + kpi.finalTroops + '</b> <span class="muted">/ ' + kpi.totalTroops + '명</span></div>' : '') +
+      (kpi && kpi.tacticUses > 0 ? '<div class="res-tactic-note">🎯 수동 전술 ' + kpi.tacticUses + '회 발동 · 추정 피해 절감 +' + DS.fmt(kpi.tacticSaved || 0) + '</div>'
+        : (kpi && res.win ? '<div class="res-tactic-note off">전술을 직접 쓰면 손실이 크게 줄어듭니다 — 일제사격·화공·돌격·함성</div>' : ''));
     if (res.retreat) {
       title = ''; html = banner + kpiStrip + '<div class="small">' + out.text.join('<br>') + '</div>';
     } else if (!res.win) {
@@ -654,14 +684,16 @@
         : (enc ? '<span class="chip">' + region.name + (enc.mode === 'sea' ? ' 해로' : ' 육로') + ' 조우</span><span class="chip">Lv.' + enc.lv + '</span>'
                : '<span class="chip">' + esc(node.name) + ' 사냥터</span>');
       html = banner + kpiStrip;
-      html += '<div class="row" style="gap:6px;margin-bottom:6px">' + (b && out.firstClear ? '<span class="chip on">첫 토벌 배지 ✓</span>' : '') + chip + '<span class="chip">' + res.timeSec + '초</span></div>';
-      html += '<div class="card small" style="line-height:1.7"><b class="goldtxt">획득</b><br>은전 +' + DS.fmt(out.gold) + ' · 경험치 +' + DS.fmt(out.exp) + (out.fame ? ' · 명성 +' + out.fame : '') + '</div>';
-      if (out.levelUps && out.levelUps.length) html += '<div class="card gold small"><b class="goldtxt">레벨 상승!</b> ' + out.levelUps.map(esc).join(' · ') + '</div>';
-      if (out.items && out.items.length) html += '<div class="card small"><b class="goldtxt">장비 획득</b><br>' + out.items.map(id => { const d = DS.EQUIP[id]; return esc(d.name) + ' <span class="muted">(' + fmtStats(d.stats) + ')</span>'; }).join('<br>') + '<div class="tiny muted" style="margin-top:3px">[장비] 메뉴에서 장착하세요.</div></div>';
-      if (out.mats && out.mats.length) html += '<div class="card small"><b class="goldtxt">재료 획득</b><br>' + out.mats.map(m => DS.MATS[m.id].name + ' ×' + m.qty).join(', ') + '</div>';
-      if (out.goods && out.goods.length) html += '<div class="card small"><b class="goldtxt">특산품 획득</b><br>' + out.goods.map(x => DS.GOOD[x.id].name + ' ×' + x.qty).join(', ') + '</div>';
-      if (out.text && out.text.length) html += '<div class="tiny muted" style="margin-top:4px">' + out.text.map(esc).join('<br>') + '</div>';
-      if (b) html += '<div class="tiny muted" style="margin-top:5px">도감 · 보스 기록에 "' + esc(b.name) + '"을(를) 새겼습니다.' + (out.firstClear ? '' : ' (재도전 보상은 줄어듭니다)') + '</div>';
+      html += '<div class="row res-chips" style="gap:6px;margin-bottom:5px">' + (b && out.firstClear ? '<span class="chip on">첫 토벌 배지 ✓</span>' : '') + chip + '<span class="chip">' + res.timeSec + '초</span>' + (b ? '<span class="chip">보스 기록 ✓</span>' : '') + '</div>';
+      // v8: 보상은 한 장의 카드로 압축 — 모바일에서 스크롤 없이 한 화면에 들어오도록
+      let loot = '<div class="card small res-loot" style="line-height:1.62"><b class="goldtxt">획득</b> 은전 +' + DS.fmt(out.gold) + ' · 경험치 +' + DS.fmt(out.exp) + (out.fame ? ' · 명성 +' + out.fame : '');
+      if (out.items && out.items.length) loot += '<br><b class="goldtxt">장비</b> ' + out.items.map(id => { const d = DS.EQUIP[id]; return esc(d.name) + ' <span class="muted">(' + fmtStats(d.stats) + ')</span>'; }).join(', ') + ' <span class="tiny muted">· [장비] 메뉴에서 장착</span>';
+      if (out.mats && out.mats.length) loot += '<br><b class="goldtxt">재료</b> ' + out.mats.map(m => DS.MATS[m.id].name + ' ×' + m.qty).join(', ');
+      if (out.goods && out.goods.length) loot += '<br><b class="goldtxt">특산품</b> ' + out.goods.map(x => DS.GOOD[x.id].name + ' ×' + x.qty).join(', ');
+      loot += '</div>';
+      html += loot;
+      if (out.levelUps && out.levelUps.length) html += '<div class="card gold small res-lvup" style="margin:5px 0"><b class="goldtxt">레벨 상승!</b> ' + out.levelUps.map(esc).join(' · ') + '</div>';
+      if (out.text && out.text.length) html += '<div class="tiny muted" style="margin-top:3px">' + out.text.map(esc).join('<br>') + '</div>';
       if (out.ending) {
         const rest = html.replace(banner, '').replace(kpiStrip, '');
         html = '<div class="res-banner win"><span class="res-kicker">FINALE</span><b class="res-head">천하의 바다를 열다</b><span class="res-sub">남해의 해신 격파!</span></div>' + kpiStrip +
@@ -787,7 +819,7 @@
     return;
   };
   DS.acts['dialog-close'] = function () { DS.ui.closeDialog(); if (DS.field && !DS.battle.active) DS.field.pendingReturn = null; };
-  DS.acts['boss-go'] = function () { DS.ui.closeDialog(); const r = DS.battle.start({ kind: 'boss', nodeId: DS.g.node }); if (!r.ok) DS.ui.toast(r.msg); };
+  DS.acts['boss-go'] = function () { DS.ui.closeDialog(); const g = DS.g; DS.field.pendingReturn = (DS.ui.screen === 'field') ? 'field' : null; const r = DS.battle.start({ kind: 'boss', nodeId: g.node }); if (!r.ok) DS.ui.toast(r.msg); };
 
   /* ---------- 월드/마을 액션 ---------- */
   DS.acts['node-select'] = function (ds) { DS.world.select(ds.a); };
