@@ -515,3 +515,88 @@ body.in-battle #topbar, body.in-battle #bottomNav { display: none; }
 .bb-skills-hint { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11px; color: var(--muted); padding: 3px 2px; line-height: 1.4; }
 .bb-skills-hint b { color: var(--gold); font-weight: 700; }
 .bb-skills-hint button { min-height: 30px; padding: 3px 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(28,48,50,.9); color: var(--paper); font-size: 11px; font-weight: 700; }
+
+/* ============================================================
+   v8 — 실기기 모바일 UI · 텍스트선택 방지 · 보행 연출 · 패권전식 전투 HUD
+   ============================================================ */
+/* 1) 길게 눌러도 안드로이드 텍스트 선택/복사·번역 팝업이 뜨지 않게 */
+#app, #app * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#app input, #app textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+#fieldCanvas, .field-wrap, .field-pad, .field-pad button, #battleCanvas, #worldCanvas { touch-action: none; }
+.field-pad button, .field-top button, #fieldDrawer button { -webkit-user-drag: none; user-drag: none; }
+.field-pad button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* 2) 상단 HUD: 모바일 2줄 컴팩트 — 이름/EXP 잘림 없음 */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #topbar { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "left right" "mid mid"; align-items: center; gap: 3px 8px; padding: 4px 8px 5px; min-height: 0; }
+  #topbar .tb-left { grid-area: left; gap: 5px; overflow: visible; min-width: 0; }
+  #topbar .tb-left b { max-width: none; overflow: visible; text-overflow: clip; font-size: 14.5px; flex: none; }
+  #topbar .tb-right { grid-area: right; gap: 5px; font-size: 11.5px; }
+  #topbar .tb-mid { grid-area: mid; min-width: 0; gap: 3px; flex: none; }
+  #topbar .icon-btn { min-width: 36px; min-height: 34px; font-size: 16px; padding: 0 7px; }
+  .meter.exp { height: 13px; }
+  .meter.exp span { font-size: 9.5px; line-height: 13px; letter-spacing: 0; }
+  .tb-vitals { gap: 4px; }
+  .meter.hp, .meter.mp { height: 6px; }
+  .tb-right .fame { display: none; }
+}
+@media (max-width: 420px) { .tb-right .cargo { display: none; } }
+@media (max-width: 360px) { .tb-right .gold { font-size: 11px; } }
+
+/* 3) 전투 HUD: 사기 게이지 · 상성 안내 */
+.bh-bar.morale { height: 3px; margin-top: 1px; background: rgba(0,0,0,.5); }
+.bh-bar.morale i { transition: width .2s; }
+.bh-bar.morale.ally i { background: linear-gradient(90deg, #c99a2e, #ffe27a); }
+.bh-bar.morale.enemy i { background: linear-gradient(90deg, #a87a3a, #ffb26b); }
+.bh-side { gap: 2px; }
+.bh-counter { font-size: 9.5px; color: #e8d9b4; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.2px; margin-top: 1px; }
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .bh-counter { font-size: 9px; }
+  .bh-side { gap: 1px; }
+}
+/* 출진 준비(진형·상성) */
+.prep-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+.prep-col { background: rgba(0,0,0,.25); border: 1px solid var(--line2); border-radius: 10px; padding: 6px 7px; min-height: 64px; }
+.prep-col h4 { margin: 0 0 4px; font-size: 11.5px; color: var(--gold); letter-spacing: .5px; }
+.prep-col .pchip { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 4px; min-height: 34px; margin: 3px 0; padding: 3px 7px; border-radius: 8px; border: 1px solid var(--line2); background: rgba(255,255,255,.05); color: var(--paper); font-size: 11.5px; text-align: left; }
+.prep-col .pchip b { color: #ffe9c0; }
+.prep-col .pchip small { color: var(--muted); }
+.prep-col .pempty { font-size: 10.5px; color: var(--muted); padding: 6px 2px; }
+.prep-guide { text-align: center; font-size: 11.5px; color: #ffe6b0; background: rgba(232,188,99,.09); border: 1px dashed rgba(232,188,99,.4); border-radius: 9px; padding: 5px 6px; letter-spacing: .2px; }
+.prep-note { font-size: 10.5px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+.bh-counter b { font-weight: 800; }
+.bh-counter b.rc-melee { color: #f0c46a; }
+.bh-counter b.rc-archer { color: #86dfa8; }
+.bh-counter b.rc-caster { color: #c7a4ff; }
+.bh-counter i { font-style: normal; color: #8fa39c; margin: 0 1px; }
+
+/* v8: 결과창 — 생존·경상 복귀·최종 잔존 줄 · 무스크롤 컴팩트 */
+.res-salvage { text-align: center; font-size: 11px; color: #d9c8a0; margin: -3px 0 6px; letter-spacing: -.1px; }
+.res-salvage b { color: #ffe08a; font-size: 12px; }
+.res-tactic-note.off { background: rgba(106,166,200,.08); border-color: rgba(106,166,200,.35); color: #b9d8e8; }
+.res-loot { margin: 4px 0; }
+.res-lvup { padding: 6px 9px; }
+#dialog[data-kind="result"] .dialog-inner { padding: 12px 12px 11px; }
+#dialog[data-kind="result"] .res-banner { margin-bottom: 6px; padding: 7px 8px 6px; }
+#dialog[data-kind="result"] .res-head { font-size: 22px; }
+#dialog[data-kind="result"] .res-kpi { margin-bottom: 4px; }
+#dialog[data-kind="result"] .dialog-btns { margin-top: 8px; }
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #dialog[data-kind="result"] .dialog-inner { padding: 10px 10px 9px; }
+  #dialog[data-kind="result"] .res-head { font-size: 20px; }
+  #dialog[data-kind="result"] .res-kpi .rk { padding: 4px 2px 4px; }
+  #dialog[data-kind="result"] .res-kpi .rk b { font-size: 12px; }
+  #dialog[data-kind="result"] .res-chips .chip { min-height: 24px; padding: 2px 7px; font-size: 10px; }
+  #dialog[data-kind="result"] .card.small { font-size: 11px; line-height: 1.55; padding: 6px 8px; margin: 4px 0; }
+  #dialog[data-kind="result"] .res-salvage { font-size: 10.5px; margin-bottom: 4px; }
+  #dialog[data-kind="result"] .res-tactic-note { font-size: 10.5px; padding: 3px 6px; margin: 0 0 4px; }
+  #dialog[data-kind="result"] .dialog-btns .btn { min-height: 40px; }
+}
+/* 출진 준비 다이얼로그: 전열/후열 칩 컴팩트 */
+#dialog[data-kind="prep"] .dialog-inner { width: min(560px, 100%); padding: 12px 12px 10px; }
+#dialog[data-kind="prep"] .pchip[disabled] { opacity: .92; }
+
+/* v8: 모바일 토스트 — 긴 안내문도 동그란 말풍선처럼 부풀지 않게 */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #toast { border-radius: 14px; font-size: 11.5px; line-height: 1.45; padding: 7px 11px; bottom: 90px; max-width: 84vw; }
+}

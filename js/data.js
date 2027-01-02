@@ -6,7 +6,7 @@
   const DS = (window.DS = window.DS || {});
 
   DS.VERSION = 3; // 저장 형식 버전(구세이브 호환 유지)
-  DS.GAME_VERSION = '5'; // 게임 빌드 표기
+  DS.GAME_VERSION = '8'; // 게임 빌드 표기
   DS.SAVE = {
     auto: 'dongbang_sangdan_v3_auto',
     manual: 'dongbang_sangdan_v3_manual',
