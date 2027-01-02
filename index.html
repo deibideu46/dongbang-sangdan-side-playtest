@@ -97,6 +97,10 @@
     <section id="scr-battle" class="screen">
       <canvas id="battleCanvas"></canvas>
       <div id="battleTop">
+        <div class="bt-turn">
+          <div class="bt-turn-head"><b id="btRound">1라운드</b><span id="btPhase" class="bt-phase">전투 준비</span></div>
+          <div class="bt-order" id="btOrder" aria-label="행동 순서"></div>
+        </div>
         <div class="bh-hud">
           <div class="bh-side ally">
             <div class="bh-count"><span class="bh-flag">아군</span><b id="bAliveA">0</b><small>명</small></div>
@@ -106,7 +110,7 @@
           <div class="bh-mid">
             <div class="bh-title"><b id="btName">전투</b><span id="btLv" class="bh-lv">Lv.1</span></div>
             <div class="bh-balance" id="btBalance" title="전세 — 남은 병력 비율"><i id="bBalA"></i><i id="bBalE"></i></div>
-            <div class="bh-sub"><span id="btTime">00:00</span><span class="bh-dot">·</span><span id="btSub"></span></div>
+            <div class="bh-sub"><span id="btSub"></span></div>
           </div>
           <div class="bh-side enemy">
             <div class="bh-count"><b id="bAliveE">0</b><small>명</small><span class="bh-flag">적군</span></div>
@@ -116,11 +120,9 @@
         </div>
         <div class="bh-ctrl">
           <button data-act="toggle-bgm" data-bgm-btn class="bgm-toggle" aria-label="BGM 음소거" title="BGM 끄기">🔊</button>
-          <button data-act="b-speed" id="btSpeed" title="배속 순환 (1× → 2× → 4×)">2×</button>
-          <button data-act="b-auto" id="btAuto">자동 OFF</button>
-          <button data-act="b-pause" id="btPause">⏸ 일시정지</button>
+          <button data-act="b-speed" id="btSpeed" title="배속 (1× ↔ 2×) — 턴제 전투 연출 속도">1×</button>
+          <button data-act="b-auto" id="btAuto" title="자동 진행 ON/OFF">자동 ON</button>
           <button data-act="b-result" id="btResult" class="gold" title="남은 전투를 즉시 결산">⚡ 결과</button>
-          <button data-act="b-retreat" class="danger">퇴각</button>
         </div>
         <div id="btBossBar" class="hidden">
           <div class="bb-line"><span class="bb-skull">☠</span><b id="btBossName"></b><span id="btBossHp"></span></div>
@@ -128,25 +130,21 @@
         </div>
       </div>
       <div id="battleBottom">
-        <div class="bb-squads" id="bbSquads"></div>
-        <div class="bb-mid-row">
-          <div class="bb-main">
-            <div class="bb-portrait-wrap"><img id="bbPortrait" class="bb-portrait" alt=""><span id="bbRole" class="bb-role"></span></div>
-            <div class="bb-info" id="bbInfo">아군을 선택하세요</div>
-          </div>
-          <div class="bb-tactics" id="btTactics">
-            <button class="tct" data-act="b-tactic" data-a="volley" id="tct_volley"><span class="tct-sweep"></span><i>🏹</i><b>일제사격</b><small>준비</small></button>
-            <button class="tct" data-act="b-tactic" data-a="fire" id="tct_fire"><span class="tct-sweep"></span><i>🔥</i><b>화공</b><small>준비</small></button>
-            <button class="tct" data-act="b-tactic" data-a="charge" id="tct_charge"><span class="tct-sweep"></span><i>🐎</i><b>돌격</b><small>준비</small></button>
-            <button class="tct" data-act="b-tactic" data-a="rally" id="tct_rally"><span class="tct-sweep"></span><i>📣</i><b>함성</b><small>준비</small></button>
-          </div>
+        <div class="bb-active" id="bbActive">
+          <div class="bb-portrait-wrap"><img id="bbPortrait" class="bb-portrait" alt=""><span id="bbRole" class="bb-role"></span></div>
+          <div class="bb-info" id="bbInfo">전투 준비</div>
+          <button class="bb-target hidden" id="bbTargetBtn" data-act="b-target-cycle" title="공격 대상 전환 (Tab)">🎯 대상</button>
         </div>
-        <div class="bb-skills" id="bbSkills"></div>
-        <div class="bb-actions">
-          <button data-act="b-select-all">전체 선택</button>
-          <button data-act="b-select-none">선택 해제</button>
-          <button data-act="b-gather">집결</button>
-          <button data-act="b-item" data-a="p_heal_s">회복약 <span id="btPot"></span></button>
+        <div class="bb-right">
+          <div class="bb-sub hidden" id="bbSub"></div>
+          <div class="bb-cmd" id="bbCmd">
+            <button data-act="b-attack" id="bcAttack"><i>⚔</i><b>공격</b><small id="bcAttackSub">기본</small></button>
+            <button data-act="b-menu" data-a="skill" id="bcSkill"><i>✨</i><b>스킬</b><small id="bcSkillSub">—</small></button>
+            <button data-act="b-defend" id="bcDefend"><i>🛡</i><b>방어</b><small>피해 ½ · 사기↑</small></button>
+            <button data-act="b-menu" data-a="tactic" id="bcTactic"><i>📣</i><b>전술</b><small id="bcTacticSub">4종</small></button>
+            <button data-act="b-item" id="bcPotion"><i>🧪</i><b>회복약</b><small id="btPot">×0</small></button>
+            <button data-act="b-retreat" class="danger"><i>🏳</i><b>퇴각</b><small>보상 없음</small></button>
+          </div>
         </div>
       </div>
     </section>
@@ -185,8 +183,8 @@
         <ul class="title-points">
           <li>17개 거점 · 3국 통합 세계지도 — 육로와 해로를 따라 배와 마차가 달린다</li>
           <li>거점마다 넓은 필드를 직접 걸어 다니며 시설 이용 · 몬스터 무리 · 보스 소굴 탐험 (우상단 소지도)</li>
-          <li>이동 중 실시간 적군 조우 — 순찰대와 맞닥뜨리면 우회·도주하거나 곧장 전투</li>
-          <li>거점마다 고유한 보스 17 — 패턴을 읽고 실시간 전투로 토벌</li>
+          <li>이동 중 적군 조우 — 순찰대와 맞닥뜨리면 우회·도주하거나 곧장 턴제 전투</li>
+          <li>거점마다 고유한 보스 17 — 행동 순서를 읽고 턴제 전투로 토벌</li>
           <li>주산지에서 싸게 사 국경 너머로 팔면 확실한 흑자 — 16종 특산품 시세 차익</li>
           <li>용병 8계열 · 3단계 전직, 장비 · 생산시설 · 도감 · 퀘스트</li>
         </ul>

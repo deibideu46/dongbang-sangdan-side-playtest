@@ -47,7 +47,7 @@
       vehicles: { horse: 0, cart: 0, ship: 0 },
       stats: { soldTotal: 0, soldByGood: {}, boughtTotal: 0, hired: 0, promotions: 0, battlesWon: 0, battlesLost: 0, bossKills: 0, travelCount: 0, distance: 0, crafted: 0 },
       flags: {},
-      settings: { sound: true, autoBattle: true, speed: 2, v8auto: true },
+      settings: { sound: true, autoBattle: true, speed: 1, v8auto: true },
       travel: null, encounter: null, encounterCd: 0,
       fieldPos: null,
       fieldView: null,      // v8: 사용자가 고른 필드 시점 { view, zoomMul } — 전투/재진입 후에도 유지
@@ -670,13 +670,15 @@
     st.trade = Object.assign({ revenue: 0, cost: 0, deals: [] }, st.trade || {});
     st.vehicles = Object.assign({ horse: 0, cart: 0, ship: 0 }, st.vehicles || {});
     st.flags = st.flags || {};
-    st.settings = Object.assign({ sound: true, autoBattle: true, speed: 2 }, st.settings || {});
+    st.settings = Object.assign({ sound: true, autoBattle: true, speed: 1 }, st.settings || {});
+    // v10 턴제 전투: 배속은 1×/2×만 사용
+    st.settings.speed = st.settings.speed === 2 ? 2 : 1;
     // v8: 패권전식 자동 지휘(부대가 스스로 전열·후열에서 교전)를 기존 세이브에도 한 번은 기본 ON으로 적용
-    if (!st.settings.v8auto) { st.settings.v8auto = true; st.settings.autoBattle = true; st.settings.speed = 2; }
+    if (!st.settings.v8auto) { st.settings.v8auto = true; st.settings.autoBattle = true; }
     st.warehouse = Object.assign({ goods: {}, mats: {}, equips: [] }, st.warehouse || {});
     st.inv.potions = st.inv.potions || {}; st.inv.mats = st.inv.mats || {}; st.inv.cost = st.inv.cost || {};
     st.fieldPos = st.fieldPos || null;
-    st.fieldView = (st.fieldView && typeof st.fieldView === 'object') ? st.fieldView : null;
+    st.fieldView = (st.fieldView && typeof st.fieldView === 'object' && ['town', 'full', 'zoom'].indexOf(st.fieldView.view) >= 0) ? st.fieldView : null;
     st.formation = (st.formation && typeof st.formation === 'object') ? st.formation : {};
     st.hero.equip = st.hero.equip || {}; for (const k of SLOTS) st.hero.equip[k] = st.hero.equip[k] || null;
     for (const id in st.mercs) { const m = st.mercs[id]; m.equip = m.equip || {}; for (const k of SLOTS) m.equip[k] = m.equip[k] || null; if (m.active == null) m.active = true; }

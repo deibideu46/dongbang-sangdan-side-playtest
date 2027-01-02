@@ -196,7 +196,7 @@
     }
     if (UI.sheetTab === 'settings') {
       return '<div class="card small"><div class="row between"><span>효과음</span><button class="btn sm ' + (g.settings.sound ? 'jade' : 'alt') + '" data-act="toggle-sound">' + (g.settings.sound ? '켜짐' : '꺼짐') + '</button></div>' +
-        '<div class="row between" style="margin-top:6px"><span>자동전투 기본값</span><button class="btn sm ' + (g.settings.autoBattle ? 'jade' : 'alt') + '" data-act="toggle-autobattle">' + (g.settings.autoBattle ? '자동 ON' : '수동 OFF') + '</button></div>' +
+        '<div class="row between" style="margin-top:6px"><span>자동 진행 기본값</span><button class="btn sm ' + (g.settings.autoBattle ? 'jade' : 'alt') + '" data-act="toggle-autobattle">' + (g.settings.autoBattle ? '자동 ON' : '수동 OFF') + '</button></div>' +
         '<div class="row between" style="margin-top:6px"><span>전투 배속 기본값</span><button class="btn sm alt" data-act="toggle-speed">' + g.settings.speed + '×</button></div></div>' +
         '<div class="card small">동방상단 v' + DS.GAME_VERSION + ' · 오프라인 싱글플레이 (저장 형식 v' + DS.VERSION + ' 호환)<br>거점 ' + DS.NODES.length + '곳 (조선·일본·중국) · 보스 ' + DS.BOSS_LIST.length + ' · 특산품 ' + DS.GOODS.length + '종 · 용병 ' + DS.MERC_CLASS_LIST.length + '계열 × 3단계</div>' +
         '<div class="card small"><b class="goldtxt">플레이 기록</b><br>전투 승리 ' + g.stats.battlesWon + ' · 패배 ' + g.stats.battlesLost + ' · 보스 토벌 ' + Object.keys(g.bossClears).length + '곳<br>거래 ' + (g.stats.soldTotal + g.stats.boughtTotal) + '회 · 순이익 ' + DS.fmt(Math.round(g.trade.revenue - g.trade.cost)) + '전<br>이동 ' + g.stats.travelCount + '회 · 누적 ' + DS.fmt(g.stats.distance) + '리 · 고용 ' + g.stats.hired + ' · 전직 ' + g.stats.promotions + '</div>';
@@ -260,7 +260,7 @@
     'toggle-sound': function () { const g = DS.g; g.settings.sound = !g.settings.sound; DS.setSound(g.settings.sound); DS.ui.saveAuto(); return g.settings.sound ? '효과음 켜짐' : '효과음 꺼짐'; },
     'toggle-bgm': function () { const on = DS.bgm.toggle(); return on ? 'BGM 켜짐' : 'BGM 음소거'; },
     'toggle-autobattle': function () { const g = DS.g; g.settings.autoBattle = !g.settings.autoBattle; DS.ui.saveAuto(); return '자동전투 기본값: ' + (g.settings.autoBattle ? 'ON' : 'OFF'); },
-    'toggle-speed': function () { const g = DS.g; g.settings.speed = g.settings.speed === 1 ? 2 : g.settings.speed === 2 ? 4 : 1; DS.ui.saveAuto(); return '전투 배속 기본값: ' + g.settings.speed + '×'; },
+    'toggle-speed': function () { const g = DS.g; g.settings.speed = g.settings.speed === 1 ? 2 : 1; DS.ui.saveAuto(); return '전투 배속 기본값: ' + g.settings.speed + '×'; },
     'save-manual': function () { const ok = DS.saveToStorage(DS.g, 'manual'); DS.ui.saveAuto(); return ok ? '수동 저장 완료.' : '저장에 실패했습니다.'; },
     'save-auto': function () { const ok = DS.saveToStorage(DS.g, 'auto'); return ok ? '자동 저장 완료.' : '저장에 실패했습니다.'; },
     'load-manual': function () { const st = DS.loadFromStorage('manual'); if (!st) return '수동 저장 데이터가 없습니다.'; DS.ui.startGame(st); return '수동 저장을 불러왔습니다.'; },
