@@ -660,16 +660,18 @@
     let subline = res.retreat ? '전열을 정비해 다시 도전하세요.'
       : (!res.win ? '부대는 체력을 50% 회복해 ' + esc(DS.NODE[g.node].name) + '으로 돌아왔습니다.' : (b ? esc(b.title + ' ' + b.name) : (enc ? esc(enc.name) : esc(node.name) + ' 사냥터')));
     const banner = '<div class="res-banner ' + kind + '"><span class="res-kicker">' + kicker + '</span><b class="res-head">' + head + '</b><span class="res-sub">' + subline + '</span></div>';
-    // v8: 결과창 — KPI 4칸(전장 생존·경상 복귀·최종 잔존·손실률) + 생존/경상/최종 잔존 줄 + 전술 피해 절감 스트립
+    // v9: 결과창 — KPI 4칸: 최종 잔존 · 최종 손실(수 + 손실률 분리) · 수동 전술(절감) · 전투 시간
+    const lossTroops = kpi ? Math.max(0, (kpi.totalTroops || 0) - (kpi.finalTroops || 0)) : 0;
+    const lossPct = kpi ? (kpi.lossPct != null ? kpi.lossPct : 0) : 0;
     const kpiCells = [
-      { k: '전장 생존', v: kpi ? kpi.fieldTroops + '명' : '-', c: '' },
-      { k: '경상 복귀', v: kpi ? '+' + ((kpi.woundedBack || 0) + (kpi.fledBack || 0)) + '명' : '-', c: 'jade' },
-      { k: '최종 잔존', v: kpi ? kpi.finalTroops + '/' + kpi.totalTroops : '-', c: 'gold' },
-      { k: '손실률', v: kpi ? (kpi.hpLossPct != null ? kpi.hpLossPct : kpi.lossPct) + '%' : '-', c: '' }
+      { k: '최종 잔존', v: kpi ? kpi.finalTroops + '<span class="u">명</span>' : '-', s: kpi ? '입전 ' + kpi.totalTroops + '명' : '', c: 'gold' },
+      { k: '최종 손실', v: kpi ? lossTroops + '<span class="u">명</span>' : '-', s: kpi ? '손실률 ' + lossPct + '%' : '', c: 'loss' },
+      { k: '수동 전술', v: kpi ? (kpi.tacticUses || 0) + '<span class="u">회</span>' : '-', s: kpi ? ((kpi.tacticUses || 0) > 0 ? '절감 추정 +' + DS.fmt(kpi.tacticSaved || 0) : '자동 지휘') : '', c: 'jade' },
+      { k: '전투 시간', v: (res.timeSec || 0) + '<span class="u">초</span>', s: kpi && kpi.timeout ? '시간 초과' : '', c: '' }
     ];
-    const kpiStrip = '<div class="res-kpi">' + kpiCells.map(c => '<div class="rk ' + c.c + '"><span>' + c.k + '</span><b>' + c.v + '</b></div>').join('') + '</div>' +
-      (kpi ? '<div class="res-salvage">전장 생존 ' + kpi.fieldTroops + ' + 경상 복귀 ' + ((kpi.woundedBack || 0) + (kpi.fledBack || 0)) + ' = <b>최종 잔존 ' + kpi.finalTroops + '</b> <span class="muted">/ ' + kpi.totalTroops + '명</span></div>' : '') +
-      (kpi && kpi.tacticUses > 0 ? '<div class="res-tactic-note">🎯 수동 전술 ' + kpi.tacticUses + '회 발동 · 추정 피해 절감 +' + DS.fmt(kpi.tacticSaved || 0) + '</div>'
+    const kpiStrip = '<div class="res-kpi">' + kpiCells.map(c => '<div class="rk ' + c.c + '"><span>' + c.k + '</span><b>' + c.v + '</b>' + (c.s ? '<small>' + c.s + '</small>' : '') + '</div>').join('') + '</div>' +
+      (kpi ? '<div class="res-salvage">전장 생존 ' + kpi.fieldTroops + '명 + 경상 복귀 ' + ((kpi.woundedBack || 0) + (kpi.fledBack || 0)) + '명 = <b>최종 잔존 ' + kpi.finalTroops + '명</b> <span class="muted">· 최종 손실 ' + lossTroops + '명 (' + lossPct + '%)</span></div>' : '') +
+      (kpi && kpi.tacticUses > 0 ? '<div class="res-tactic-note">🎯 수동 전술 ' + kpi.tacticUses + '회 발동 · 예상 병력 피해 절감 +' + DS.fmt(kpi.tacticSaved || 0) + '</div>'
         : (kpi && res.win ? '<div class="res-tactic-note off">전술을 직접 쓰면 손실이 크게 줄어듭니다 — 일제사격·화공·돌격·함성</div>' : ''));
     if (res.retreat) {
       title = ''; html = banner + kpiStrip + '<div class="small">' + out.text.join('<br>') + '</div>';
@@ -913,6 +915,7 @@
   DS.acts['b-select-none'] = function () { DS.battle.cmdSelectNone(); };
   DS.acts['b-gather'] = function () { DS.battle.cmdGather(); };
   DS.acts['b-skill'] = function (ds) { DS.battle.cmdSkill(ds.a); };
+  DS.acts['b-squad'] = function (ds) { DS.battle.cmdSelect(ds.a); };
   DS.acts['b-tactic'] = function (ds) { DS.battle.cmdTactic(ds.a); };
   DS.acts['b-result'] = function () { DS.battle.cmdResult(); };
   DS.acts['b-item'] = function (ds) { DS.battle.cmdPotion(ds.a); };
