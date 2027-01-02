@@ -600,3 +600,84 @@ body.in-battle #topbar, body.in-battle #bottomNav { display: none; }
 @media (max-width: 760px), (max-aspect-ratio: 1/1) {
   #toast { border-radius: 14px; font-size: 11.5px; line-height: 1.45; padding: 7px 11px; bottom: 90px; max-width: 84vw; }
 }
+
+/* ============================================================
+   v9 — 전장 무대형 전투 HUD (좌 아군 / 우 적군 대형 · 부대 카드 · 전술 스윕 · 결과 KPI)
+   ============================================================ */
+/* 상단: 병력 수 · 전세 바 */
+.bh-balance { display: flex; height: 5px; border-radius: 99px; overflow: hidden; background: rgba(0,0,0,.55); margin: 3px 0 2px; border: 1px solid rgba(255,255,255,.08); }
+.bh-balance i { display: block; height: 100%; transition: width .25s; }
+.bh-balance #bBalA { background: linear-gradient(90deg, #2fae76, #9dffc8); width: 50%; }
+.bh-balance #bBalE { background: linear-gradient(90deg, #ff8a60, #d23a2b); width: 50%; }
+.bh-side .bh-count small { font-size: 10px; color: var(--muted); margin-left: 1px; }
+.bh-ctrl { margin-top: 0; }
+
+/* 하단: 부대 카드 줄 + 지휘 줄 + 스킬 + 행동 */
+#battleBottom { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .8fr) minmax(0, 1fr) auto; grid-template-areas: "squads squads squads tactics" "main actions skills tactics"; align-items: center; gap: 4px 8px; padding: 6px 9px 8px; }
+.bb-squads { grid-area: squads; display: flex; gap: 5px; overflow-x: auto; padding: 1px 0 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; min-width: 0; }
+.bb-squads::-webkit-scrollbar { display: none; }
+.sqc { flex: none; display: flex; align-items: center; gap: 5px; min-height: 42px; padding: 3px 7px 3px 4px; border-radius: 10px; border: 1px solid var(--line2); background: rgba(16,30,32,.92); color: var(--paper); text-align: left; }
+.sqc img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; border: 1px solid var(--line); flex: none; background: #12201f; }
+.sqc .sqc-tx { display: flex; flex-direction: column; gap: 2px; min-width: 56px; }
+.sqc b { font-size: 10.5px; font-weight: 700; color: #ffe9c0; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
+.sqc i { display: block; height: 4px; border-radius: 99px; background: rgba(0,0,0,.55); overflow: hidden; width: 62px; }
+.sqc i em { display: block; height: 100%; width: 100%; }
+.sqc .sqc-hp em { background: linear-gradient(90deg, #2fae76, #9dffc8); }
+.sqc .sqc-mo { height: 2.5px; }
+.sqc .sqc-mo em { background: #ffe27a; }
+.sqc small { font-size: 9px; color: var(--muted); line-height: 1; white-space: nowrap; }
+.sqc.sel { border-color: var(--gold); background: rgba(232,188,99,.2); box-shadow: inset 0 0 0 1px rgba(232,188,99,.45); }
+.sqc.down { opacity: .45; filter: grayscale(.7); }
+.bb-mid-row { display: contents; }
+.bb-mid-row .bb-main { grid-area: main; min-width: 0; }
+.bb-tactics { grid-area: tactics; display: flex; gap: 5px; flex: none; align-self: center; }
+.bb-actions { grid-area: actions; }
+.bb-skills { grid-area: skills; min-width: 0; }
+.tct { position: relative; width: 86px; min-height: 54px; padding: 4px 4px 3px; border-radius: 11px; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(36,58,60,.96), rgba(18,32,34,.96)); color: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.1; overflow: hidden; }
+.tct > i, .tct > b, .tct > small { position: relative; z-index: 1; }
+.tct .tct-sweep { position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 0; pointer-events: none; background: linear-gradient(to top, rgba(4,10,12,.74) calc(var(--cd, 0) * 100%), rgba(4,10,12,0) 0); border-radius: inherit; }
+.tct.cd { opacity: .78; }
+.tct.ready { border-color: #e8bc63; animation: tctPulse 1.5s ease-in-out infinite; }
+.tct.ready small { color: #ffe6a1; font-weight: 700; }
+.tct.hit { animation: tctHit .28s ease-out; }
+@keyframes tctHit { 0% { transform: scale(.92); filter: brightness(1.7); } 100% { transform: scale(1); filter: brightness(1); } }
+.bb-actions { display: flex; gap: 5px; }
+.bb-actions button { flex: 1; min-height: 34px; border-radius: 9px; border: 1px solid var(--line); background: rgba(24,42,44,.92); color: var(--paper); font-size: 11.5px; font-weight: 700; padding: 2px 4px; }
+.bb-actions button:active { background: rgba(232,188,99,.22); }
+.bb-skills:empty { display: none; }
+.bb-skills { min-height: 0; }
+.bb-info { line-height: 1.35; }
+.bb-skills-hint { padding: 1px 2px; }
+
+/* 결과창 v9: 숫자·퍼센트 분리 표기 */
+.res-kpi .rk small { display: block; margin-top: 1px; font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-kpi .rk b .u { font-size: 10.5px; font-weight: 700; color: var(--paper2); margin-left: 2px; }
+.res-kpi .rk b.loss { color: #ffb1a1; }
+.res-tactic-note { margin: 0 0 5px; }
+
+/* 모바일: 전술 카드가 하단 패널 맨 위, 부대 카드가 그 아래 */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  #battleBottom { display: flex; flex-direction: column; align-items: stretch; padding: 5px 7px 7px; gap: 4px; }
+  .bb-tactics { order: -3; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; width: 100%; }
+  .bb-squads { order: -2; }
+  .bb-main { order: -1; }
+  .tct { width: auto; min-height: 46px; padding: 3px 2px; }
+  .tct i { font-size: 14px; }
+  .tct b { font-size: 10.5px; }
+  .tct small { font-size: 9px; }
+  .sqc { min-height: 38px; padding: 2px 6px 2px 3px; }
+  .sqc img { width: 26px; height: 26px; }
+  .sqc b { font-size: 10px; max-width: 60px; }
+  .sqc i { width: 52px; }
+  .bb-actions button { min-height: 32px; font-size: 11px; }
+  .bh-balance { margin: 2px 0 1px; }
+}
+@media (max-height: 460px) {
+  .bb-actions { display: none; }
+  .bb-squads { display: none; }
+  .tct { min-height: 40px; }
+  #battleBottom { padding: 4px 8px 5px; gap: 3px; }
+}
+.res-kpi .rk.loss b { color: #ffb1a1; }
+.bb-tactics { align-items: center; }
+.res-kpi .rk b .u { display: inline; font-size: 11px; font-weight: 700; color: var(--paper2); margin-left: 2px; letter-spacing: 0; }

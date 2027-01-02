@@ -99,24 +99,20 @@
       <div id="battleTop">
         <div class="bh-hud">
           <div class="bh-side ally">
-            <div class="bh-count"><span class="bh-flag">아군</span><b id="bAliveA">0</b><small>/<span id="bAliveAT">0</span></small></div>
+            <div class="bh-count"><span class="bh-flag">아군</span><b id="bAliveA">0</b><small>명</small></div>
             <div class="bh-bar ally"><i id="bAliveABar"></i></div>
             <div class="bh-bar morale" title="아군 평균 사기"><i id="bMoraleABar"></i></div>
           </div>
           <div class="bh-mid">
             <div class="bh-title"><b id="btName">전투</b><span id="btLv" class="bh-lv">Lv.1</span></div>
+            <div class="bh-balance" id="btBalance" title="전세 — 남은 병력 비율"><i id="bBalA"></i><i id="bBalE"></i></div>
             <div class="bh-sub"><span id="btTime">00:00</span><span class="bh-dot">·</span><span id="btSub"></span></div>
-            <div class="bh-counter" id="btCounter" title="병종 상성: 보병은 궁병에게, 궁병은 술사에게, 술사는 보병에게 강하다"><b class="rc-melee">🛡 보병</b> <i>›</i> <b class="rc-archer">🏹 궁병</b> <i>›</i> <b class="rc-caster">✨ 술사</b> <i>›</i> <b class="rc-melee">🛡 보병</b></div>
           </div>
           <div class="bh-side enemy">
-            <div class="bh-count"><b id="bAliveE">0</b><small>/<span id="bAliveET">0</span></small><span class="bh-flag">적군</span></div>
+            <div class="bh-count"><b id="bAliveE">0</b><small>명</small><span class="bh-flag">적군</span></div>
             <div class="bh-bar enemy"><i id="bAliveEBar"></i></div>
             <div class="bh-bar morale" title="적군 평균 사기"><i id="bMoraleEBar"></i></div>
           </div>
-        </div>
-        <div id="btBossBar" class="hidden">
-          <div class="bb-line"><span class="bb-skull">☠</span><b id="btBossName"></b><span id="btBossHp"></span></div>
-          <div class="bh-bossbar"><i id="btBossFill"></i></div>
         </div>
         <div class="bh-ctrl">
           <button data-act="toggle-bgm" data-bgm-btn class="bgm-toggle" aria-label="BGM 음소거" title="BGM 끄기">🔊</button>
@@ -126,26 +122,31 @@
           <button data-act="b-result" id="btResult" class="gold" title="남은 전투를 즉시 결산">⚡ 결과</button>
           <button data-act="b-retreat" class="danger">퇴각</button>
         </div>
+        <div id="btBossBar" class="hidden">
+          <div class="bb-line"><span class="bb-skull">☠</span><b id="btBossName"></b><span id="btBossHp"></span></div>
+          <div class="bh-bossbar"><i id="btBossFill"></i></div>
+        </div>
       </div>
       <div id="battleBottom">
-        <div class="bb-left">
+        <div class="bb-squads" id="bbSquads"></div>
+        <div class="bb-mid-row">
           <div class="bb-main">
             <div class="bb-portrait-wrap"><img id="bbPortrait" class="bb-portrait" alt=""><span id="bbRole" class="bb-role"></span></div>
             <div class="bb-info" id="bbInfo">아군을 선택하세요</div>
           </div>
-          <div class="bb-actions">
-            <button data-act="b-select-all">전체 선택</button>
-            <button data-act="b-select-none">선택 해제</button>
-            <button data-act="b-gather">집결</button>
-            <button data-act="b-item" data-a="p_heal_s">회복약 <span id="btPot"></span></button>
+          <div class="bb-tactics" id="btTactics">
+            <button class="tct" data-act="b-tactic" data-a="volley" id="tct_volley"><span class="tct-sweep"></span><i>🏹</i><b>일제사격</b><small>준비</small></button>
+            <button class="tct" data-act="b-tactic" data-a="fire" id="tct_fire"><span class="tct-sweep"></span><i>🔥</i><b>화공</b><small>준비</small></button>
+            <button class="tct" data-act="b-tactic" data-a="charge" id="tct_charge"><span class="tct-sweep"></span><i>🐎</i><b>돌격</b><small>준비</small></button>
+            <button class="tct" data-act="b-tactic" data-a="rally" id="tct_rally"><span class="tct-sweep"></span><i>📣</i><b>함성</b><small>준비</small></button>
           </div>
         </div>
         <div class="bb-skills" id="bbSkills"></div>
-        <div class="bb-tactics" id="btTactics">
-          <button class="tct" data-act="b-tactic" data-a="volley" id="tct_volley"><i>🏹</i><b>일제사격</b><small>준비</small></button>
-          <button class="tct" data-act="b-tactic" data-a="fire" id="tct_fire"><i>🔥</i><b>화공</b><small>준비</small></button>
-          <button class="tct" data-act="b-tactic" data-a="charge" id="tct_charge"><i>🐎</i><b>돌격</b><small>준비</small></button>
-          <button class="tct" data-act="b-tactic" data-a="rally" id="tct_rally"><i>📣</i><b>함성</b><small>준비</small></button>
+        <div class="bb-actions">
+          <button data-act="b-select-all">전체 선택</button>
+          <button data-act="b-select-none">선택 해제</button>
+          <button data-act="b-gather">집결</button>
+          <button data-act="b-item" data-a="p_heal_s">회복약 <span id="btPot"></span></button>
         </div>
       </div>
     </section>
