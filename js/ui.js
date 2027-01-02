@@ -495,7 +495,7 @@
       '<div class="tiny muted" style="margin-top:4px">권장 Lv.' + b.lv + ' · 현재 주인공 Lv.' + g.hero.lv + (g.hero.lv + 3 < b.lv ? ' <span class="redtxt">(레벨이 부족합니다. 사냥터와 무역으로 성장하세요)</span>' : '') + '</div>' +
       '</div>';
     html += '<button class="btn wide jade" data-act="boss-start" style="min-height:46px" ' + (g.hero.hp <= 0 ? 'disabled' : '') + '>' + esc(b.name) + ' 토벌 도전</button>';
-    html += '<div class="tiny muted" style="margin:5px 0">전투는 실시간입니다. 아군을 선택해 이동·공격 대상 지정, 스킬 사용, 집결을 직접 지휘하세요. 보스의 붉은 경고 원을 피하면 피해를 줄일 수 있습니다.</div>';
+    html += '<div class="tiny muted" style="margin:5px 0">전투는 턴제입니다 — 라운드마다 행동 순서대로 한 부대씩 차례가 오고, 아군 차례에 <b>공격 · 스킬 · 방어 · 전술 · 회복약</b>을 골라 직접 지휘합니다. 전열을 먼저 무너뜨려야 후열을 칠 수 있고, 병종 상성(보병›궁병›술사›보병)을 맞히면 피해가 커집니다. 보스는 턴마다 고유 패턴을 씁니다.</div>';
     html += '<div class="card small"><b class="goldtxt">고유 패턴</b><br>' + b.patterns.map(p => '· ' + p.name + ' — ' + patternDesc(p)).join('<br>') + '</div>' +
       '<div class="card small"><b class="goldtxt">토벌 보상</b> (첫 토벌 시 확정)<br>은전 ' + DS.fmt(b.reward.gold) + ' · 경험치 ' + b.reward.exp + ' · 명성 ' + b.reward.fame + '<br>장비: ' + DS.EQUIP[b.reward.equip].name + (b.reward.equip2 ? ' + ' + DS.EQUIP[b.reward.equip2].name : '') + '<br>재료: ' + DS.MATS[b.reward.mat].name + ' · 특산품: ' + Object.keys(b.reward.goods).map(k => DS.GOOD[k].name + ' ' + b.reward.goods[k]).join(', ') + '</div>';
     return html;
@@ -613,7 +613,7 @@
   function prepHtml(b, low) {
     return '<div class="prep-guide">상성: 🛡 보병 › 🏹 궁병 › ✨ 술사 › 🛡 보병 <span class="muted">(우위 ×1.25 · 열위 ×0.85)</span></div>' +
       prepRowsHtml() +
-      '<div class="prep-note">이름을 누르면 전열 ↔ 후열을 바꿔 출전합니다. 전투 중 <b>일제사격·화공·돌격·함성</b>을 직접 쓰면 손실이 크게 줄어듭니다.</div>' +
+      '<div class="prep-note">이름을 누르면 전열 ↔ 후열을 바꿔 출전합니다. 턴제 전투에서 아군 차례마다 <b>공격·스킬·방어·전술</b>을 골라 지휘합니다 — <b>일제사격·화공·돌격·함성</b>을 직접 쓰면 손실이 크게 줄어듭니다.</div>' +
       (low ? '<div class="prep-note" style="color:#ffb1a1">⚠ ' + esc(b.name) + '은(는) Lv.' + b.lv + ' 권장입니다. 현재 상단주는 Lv.' + DS.g.hero.lv + '입니다.</div>' : '');
   }
   function openBossPrep() {
@@ -667,7 +667,7 @@
       { k: '최종 잔존', v: kpi ? kpi.finalTroops + '<span class="u">명</span>' : '-', s: kpi ? '입전 ' + kpi.totalTroops + '명' : '', c: 'gold' },
       { k: '최종 손실', v: kpi ? lossTroops + '<span class="u">명</span>' : '-', s: kpi ? '손실률 ' + lossPct + '%' : '', c: 'loss' },
       { k: '수동 전술', v: kpi ? (kpi.tacticUses || 0) + '<span class="u">회</span>' : '-', s: kpi ? ((kpi.tacticUses || 0) > 0 ? '절감 추정 +' + DS.fmt(kpi.tacticSaved || 0) : '자동 지휘') : '', c: 'jade' },
-      { k: '전투 시간', v: (res.timeSec || 0) + '<span class="u">초</span>', s: kpi && kpi.timeout ? '시간 초과' : '', c: '' }
+      { k: '전투 라운드', v: ((kpi && kpi.rounds) || res.rounds || 1) + '<span class="u">라운드</span>', s: kpi && kpi.timeout ? '시간 초과' : ((res.timeSec || 0) + '초'), c: '' }
     ];
     const kpiStrip = '<div class="res-kpi">' + kpiCells.map(c => '<div class="rk ' + c.c + '"><span>' + c.k + '</span><b>' + c.v + '</b>' + (c.s ? '<small>' + c.s + '</small>' : '') + '</div>').join('') + '</div>' +
       (kpi ? '<div class="res-salvage">전장 생존 ' + kpi.fieldTroops + '명 + 경상 복귀 ' + ((kpi.woundedBack || 0) + (kpi.fledBack || 0)) + '명 = <b>최종 잔존 ' + kpi.finalTroops + '명</b> <span class="muted">· 최종 손실 ' + lossTroops + '명 (' + lossPct + '%)</span></div>' : '') +
@@ -907,20 +907,27 @@
   DS.acts['enhance'] = function (ds) { const r = DS.enhance(DS.g, ds.a); if (r.ok) DS.sfx('equip'); DS.ui.saveAuto(); return r.msg; };
   DS.acts['salvage'] = function (ds) { const r = DS.salvage(DS.g, ds.a); DS.ui.saveAuto(); return r.msg; };
 
-  /* ---------- 전투 명령 ---------- */
+  /* ---------- 전투 명령 (v10 턴제) ---------- */
   DS.acts['b-pause'] = function () { DS.battle.cmdPause(); };
   DS.acts['b-speed'] = function () { DS.battle.cmdSpeed(); };
   DS.acts['b-auto'] = function () { DS.battle.cmdAuto(); };
+  DS.acts['b-attack'] = function () { DS.battle.cmdAttack(); return null; };
+  DS.acts['b-defend'] = function () { DS.battle.cmdDefend(); return null; };
+  DS.acts['b-menu'] = function (ds) { DS.battle.cmdMenu(ds.a); return null; };
+  DS.acts['b-target-cycle'] = function () { DS.battle.cmdTargetCycle(); return null; };
   DS.acts['b-select-all'] = function () { DS.battle.cmdSelectAll(); };
   DS.acts['b-select-none'] = function () { DS.battle.cmdSelectNone(); };
   DS.acts['b-gather'] = function () { DS.battle.cmdGather(); };
-  DS.acts['b-skill'] = function (ds) { DS.battle.cmdSkill(ds.a); };
+  DS.acts['b-skill'] = function (ds) { DS.battle.cmdSkill(ds.a); return null; };
   DS.acts['b-squad'] = function (ds) { DS.battle.cmdSelect(ds.a); };
-  DS.acts['b-tactic'] = function (ds) { DS.battle.cmdTactic(ds.a); };
+  DS.acts['b-tactic'] = function (ds) { DS.battle.cmdTactic(ds.a); return null; };
   DS.acts['b-result'] = function () { DS.battle.cmdResult(); };
-  DS.acts['b-item'] = function (ds) { DS.battle.cmdPotion(ds.a); };
+  DS.acts['b-item'] = function (ds) { DS.battle.cmdPotion(ds.a || 'p_heal_s'); return null; };
   DS.acts['b-retreat'] = function () {
-    DS.ui.dialog({ title: '전투에서 퇴각', html: '<div class="small">전투에서 물러나 마을로 돌아갈까요? 보상은 없습니다.</div>', buttons: [{ label: '퇴각', act: 'b-retreat-confirm', cls: 'red' }, { label: '계속 싸운다', act: 'dialog-close', cls: 'alt' }] });
+    const S = DS.battle && DS.battle.S;
+    if (S && S.sync) return null;
+    DS.ui.dialog({ title: '전투에서 퇴각', html: '<div class="small">전투에서 물러날까요? 보상은 없습니다.</div>', buttons: [{ label: '퇴각', act: 'b-retreat-confirm', cls: 'red' }, { label: '계속 싸운다', act: 'dialog-close', cls: 'alt' }] });
+    return null;
   };
   DS.acts['b-retreat-confirm'] = function () { DS.ui.closeDialog(); DS.battle.cmdRetreat(); };
 
